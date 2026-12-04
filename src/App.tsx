@@ -332,9 +332,19 @@ export default function App() {
     setArenaKey((k) => k + 1);
   };
 
-  // Merge configured levels with base levels
-  const effectiveLevels = getMergedLevels(adminSettings.customLevelConfigs);
+  // Merge configured levels with base levels (supports Single-Stage Mode)
+  const effectiveLevels = getMergedLevels(
+    adminSettings.customLevelConfigs,
+    Boolean(adminSettings.singleStageOnly),
+    adminSettings.singleStageId ?? 1
+  );
   const currentLevel = effectiveLevels.find((l) => l.id === currentLevelId) || effectiveLevels[0];
+
+  useEffect(() => {
+    if (effectiveLevels.length > 0 && !effectiveLevels.some((l) => l.id === currentLevelId)) {
+      setCurrentLevelId(effectiveLevels[0].id);
+    }
+  }, [effectiveLevels, currentLevelId]);
 
   // Determine effective target image (Admin mandatory image takes precedence if enabled)
   const effectiveCustomImage: CustomTargetImageConfig = 
@@ -499,10 +509,16 @@ export default function App() {
   };
 
   // Next level handler
+  const currentLevelIndex = effectiveLevels.findIndex((l) => l.id === currentLevel.id);
+  const hasNextLevel =
+    effectiveLevels.length > 1 &&
+    currentLevelIndex >= 0 &&
+    currentLevelIndex < effectiveLevels.length - 1;
+
   const handleNextLevel = () => {
     setShowResultModal(false);
-    if (currentLevelId < effectiveLevels.length) {
-      setCurrentLevelId((id) => id + 1);
+    if (hasNextLevel) {
+      setCurrentLevelId(effectiveLevels[currentLevelIndex + 1].id);
     }
     setArenaKey((k) => k + 1);
   };
@@ -749,33 +765,39 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {effectiveLevels.map((lvl) => {
-                      const isUnlocked =
-                        lvl.id === 1 ||
-                        (lvl.unlockRequirements &&
-                          playerStats.levelProgress[lvl.unlockRequirements.prevLevelId]?.stars >=
+                    {effectiveLevels.length <= 1 ? (
+                      <span className="px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/40 text-[10px] font-mono-code font-bold text-cyan-300 uppercase">
+                        Modo Fase Única
+                      </span>
+                    ) : (
+                      effectiveLevels.map((lvl) => {
+                        const isUnlocked =
+                          lvl.id === 1 ||
+                          !lvl.unlockRequirements ||
+                          (playerStats.levelProgress[lvl.unlockRequirements.prevLevelId]?.stars >=
                             lvl.unlockRequirements.minStars);
 
-                      const isCurrent = lvl.id === currentLevelId;
+                        const isCurrent = lvl.id === currentLevelId;
 
-                      return (
-                        <button
-                          key={lvl.id}
-                          onClick={() => isUnlocked && handleSelectLevel(lvl.id)}
-                          disabled={!isUnlocked}
-                          className={`w-7 h-7 rounded-lg text-xs font-bold font-display transition ${
-                            isCurrent
-                              ? 'text-slate-950 shadow-md font-black'
-                              : isUnlocked
-                              ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                              : 'bg-slate-950 text-slate-700 cursor-not-allowed border border-slate-900'
-                          }`}
-                          style={isCurrent ? { backgroundColor: primaryColor } : undefined}
-                        >
-                          {lvl.id}
-                        </button>
-                      );
-                    })}
+                        return (
+                          <button
+                            key={lvl.id}
+                            onClick={() => isUnlocked && handleSelectLevel(lvl.id)}
+                            disabled={!isUnlocked}
+                            className={`w-7 h-7 rounded-lg text-xs font-bold font-display transition ${
+                              isCurrent
+                                ? 'text-slate-950 shadow-md font-black'
+                                : isUnlocked
+                                ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                : 'bg-slate-950 text-slate-700 cursor-not-allowed border border-slate-900'
+                            }`}
+                            style={isCurrent ? { backgroundColor: primaryColor } : undefined}
+                          >
+                            {lvl.id}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
 
@@ -863,7 +885,7 @@ export default function App() {
           level={currentLevel}
           stats={lastStageStats}
           onPlayAgain={handleRestartArena}
-          onNextLevel={currentLevelId < effectiveLevels.length ? handleNextLevel : undefined}
+          onNextLevel={hasNextLevel ? handleNextLevel : undefined}
           onGoToLeaderboard={() => {
             setShowResultModal(false);
             setActiveTab('leaderboard');

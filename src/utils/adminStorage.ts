@@ -74,6 +74,8 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
     recommendedOrientation: 'any',
   },
   customLevelConfigs: {},
+  singleStageOnly: false,
+  singleStageId: 1,
   tournamentMode: false,
   adminDisplayName: 'Administrador Agimus',
   branding: {

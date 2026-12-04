@@ -267,19 +267,41 @@ export function calculateStars(tier: DifficultyTier): number {
   }
 }
 
-export function getMergedLevels(customConfigs?: Record<number, Partial<LevelConfig>>): LevelConfig[] {
-  if (!customConfigs || Object.keys(customConfigs).length === 0) {
-    return LEVELS;
+export function getMergedLevels(
+  customConfigs?: Record<number, Partial<LevelConfig>>,
+  singleStageOnly?: boolean,
+  singleStageId?: number
+): LevelConfig[] {
+  const merged =
+    !customConfigs || Object.keys(customConfigs).length === 0
+      ? LEVELS
+      : LEVELS.map((lvl) => {
+          const custom = customConfigs[lvl.id];
+          if (!custom) return lvl;
+          const cleanName =
+            typeof custom.name === 'string' && custom.name.trim().length > 0
+              ? custom.name.trim()
+              : lvl.name;
+          return {
+            ...lvl,
+            ...custom,
+            name: cleanName,
+            // Keep structural safety
+            id: lvl.id,
+            prizes: lvl.prizes,
+          };
+        });
+
+  if (singleStageOnly) {
+    const targetId = singleStageId ?? 1;
+    const chosen = merged.find((l) => l.id === targetId) || merged[0];
+    return [
+      {
+        ...chosen,
+        unlockRequirements: undefined,
+      },
+    ];
   }
-  return LEVELS.map((lvl) => {
-    const custom = customConfigs[lvl.id];
-    if (!custom) return lvl;
-    return {
-      ...lvl,
-      ...custom,
-      // Keep structural safety
-      id: lvl.id,
-      prizes: lvl.prizes,
-    };
-  });
+
+  return merged;
 }

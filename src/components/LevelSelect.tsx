@@ -15,26 +15,32 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
   currentLevelId,
   onSelectLevel,
 }) => {
+  const isSingleStageMode = levels.length === 1;
+
   return (
     <div className="w-full max-w-5xl mx-auto py-4">
       <div className="mb-6 text-center sm:text-left">
         <h2 className="text-2xl font-display font-bold text-white tracking-tight">
-          Fases & Desafios de Reflexo
+          {isSingleStageMode ? 'Fase Única do Desafio' : 'Fases & Desafios de Reflexo'}
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Dificuldade progressiva com tempo de exposição reduzido, alvos móveis e armadilhas proibidas.
+          {isSingleStageMode
+            ? 'Este aplicativo está configurado no modo de fase única pelo administrador.'
+            : 'Dificuldade progressiva com tempo de exposição reduzido, alvos móveis e armadilhas proibidas.'}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className={`grid gap-4 ${isSingleStageMode ? 'grid-cols-1 max-w-md mx-auto sm:mx-0' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>
         {levels.map((lvl) => {
           const prog = progress[lvl.id];
           const isUnlocked =
+            isSingleStageMode ||
             lvl.id === 1 ||
-            (lvl.unlockRequirements &&
-              progress[lvl.unlockRequirements.prevLevelId]?.stars >=
-                lvl.unlockRequirements.minStars);
+            !lvl.unlockRequirements ||
+            (progress[lvl.unlockRequirements.prevLevelId]?.stars >=
+              lvl.unlockRequirements.minStars);
           const isSelected = lvl.id === currentLevelId;
+          const stageDurationSec = Math.max(0, Math.round(lvl.stageDurationSec ?? 0));
 
           return (
             <div
@@ -54,7 +60,7 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-mono-code uppercase tracking-wider text-cyan-400 font-bold">
-                    Fase {lvl.id} · {lvl.subtitle}
+                    {isSingleStageMode ? `Fase Única · ${lvl.subtitle}` : `Fase ${lvl.id} · ${lvl.subtitle}`}
                   </span>
                   
                   {isUnlocked ? (
@@ -88,12 +94,21 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
                 {/* Level specs & requirements */}
                 <div className="grid grid-cols-2 gap-2 p-2.5 bg-slate-950/70 border border-slate-800/80 rounded-xl mb-4 text-[11px]">
                   <div>
-                    <span className="text-slate-400">Tempo Limite:</span>{' '}
+                    <span className="text-slate-400">Exposição:</span>{' '}
                     <span className="font-mono-code font-bold text-cyan-400">{lvl.baseDurationMs}ms</span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Alvos:</span>{' '}
-                    <span className="font-mono-code font-bold text-white">{lvl.targetCount}</span>
+                    {stageDurationSec > 0 ? (
+                      <>
+                        <span className="text-slate-400">Duração:</span>{' '}
+                        <span className="font-mono-code font-bold text-emerald-400">{stageDurationSec}s</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-slate-400">Alvos:</span>{' '}
+                        <span className="font-mono-code font-bold text-white">{lvl.targetCount}</span>
+                      </>
+                    )}
                   </div>
                   <div>
                     <span className="text-slate-400">Armadilhas:</span>{' '}

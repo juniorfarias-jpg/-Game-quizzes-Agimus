@@ -59,7 +59,8 @@ import {
   Tablet,
   Monitor,
   Plus,
-  Database
+  Database,
+  Clock
 } from 'lucide-react';
 
 interface AdminDashboardModalProps {
@@ -3135,35 +3136,131 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           {/* TAB 3: Editor de Fases */}
           {activeTab === 'levels' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-white font-display uppercase tracking-wider">
-                    Configuração de Dificuldade de Cada Fase
+                    Configuração de Tempo &amp; Fases do Jogo
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Ajuste o tempo de permanência, tamanho, quantidade de alvos e taxa de armadilhas.
+                    Defina se o jogo terá somente 1 fase ou múltiplas fases, e configure a duração (em segundos) e dificuldade de cada fase.
                   </p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => {
-                    setSettingsDraft((prev) => ({ ...prev, customLevelConfigs: {} }));
-                    showToast('Todas as fases foram restauradas para os padrões originais.');
+                    setSettingsDraft((prev) => ({
+                      ...prev,
+                      customLevelConfigs: {},
+                      singleStageOnly: false,
+                      singleStageId: 1,
+                    }));
+                    showToast('Todas as fases e o modo multi-fases foram restaurados para o padrão.');
                   }}
-                  className="px-3 py-1 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition"
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition"
                 >
-                  Restaurar Todas as Fases
+                  Restaurar Padrões
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {LEVELS.map((lvl) => {
+              {/* Single-Stage vs Multi-Stage Mode Selector */}
+              <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Modo de Progressão de Fases</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Ative &quot;Somente 1 Fase&quot; para eventos/quiosques onde todos os participantes jogam apenas uma fase configurável.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          singleStageOnly: false,
+                        }))
+                      }
+                      className={`px-3 py-2 rounded-lg border text-xs font-bold transition ${
+                        !settingsDraft.singleStageOnly
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      Multi-Fases (6 Fases)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          singleStageOnly: true,
+                          singleStageId: prev.singleStageId ?? 1,
+                        }))
+                      }
+                      className={`px-3 py-2 rounded-lg border text-xs font-bold transition ${
+                        settingsDraft.singleStageOnly
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      Somente 1 Fase
+                    </button>
+                  </div>
+                </div>
+
+                {settingsDraft.singleStageOnly && (
+                  <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[11px] font-semibold text-emerald-300">
+                        Base da Fase Única Ativa:
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        O botão &quot;Próxima Fase&quot; e os outros níveis ficam ocultos para o jogador.
+                      </div>
+                    </div>
+                    <select
+                      value={settingsDraft.singleStageId ?? 1}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          singleStageId: Number(e.target.value),
+                        }))
+                      }
+                      className="px-3 py-2 text-xs bg-slate-950 border border-emerald-500/40 rounded-lg text-white font-semibold"
+                    >
+                      {LEVELS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {settingsDraft.customLevelConfigs[l.id]?.name || l.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div
+                className={`grid gap-4 ${
+                  settingsDraft.singleStageOnly ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'
+                }`}
+              >
+                {LEVELS.filter(
+                  (lvl) => !settingsDraft.singleStageOnly || lvl.id === (settingsDraft.singleStageId ?? 1)
+                ).map((lvl) => {
                   const custom = settingsDraft.customLevelConfigs[lvl.id] || {};
+                  const stageName = custom.name ?? lvl.name;
+                  const stageDurationSec = custom.stageDurationSec ?? lvl.stageDurationSec ?? 0;
+                  const isTimed = stageDurationSec > 0;
                   const duration = custom.baseDurationMs ?? lvl.baseDurationMs;
                   const size = custom.targetSize ?? lvl.targetSize;
                   const count = custom.targetCount ?? lvl.targetCount;
                   const trapChance = custom.trapChance ?? lvl.trapChance;
                   const moving = custom.movingTargets ?? lvl.movingTargets;
+                  const multiMax = custom.multiTargetMax ?? lvl.multiTargetMax;
 
                   const isModified = Boolean(settingsDraft.customLevelConfigs[lvl.id]);
 
@@ -3176,20 +3273,25 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           : 'bg-slate-950/70 border-slate-800'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-md bg-cyan-950 border border-cyan-800 flex items-center justify-center text-xs font-bold font-mono-code text-cyan-400">
+                      <div className="flex items-center justify-between mb-3 gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="w-6 h-6 rounded-md bg-cyan-950 border border-cyan-800 flex items-center justify-center text-xs font-bold font-mono-code text-cyan-400 shrink-0">
                             {lvl.id}
                           </span>
-                          <span className="text-xs font-bold text-white font-display">
-                            {lvl.name}
-                          </span>
+                          <input
+                            type="text"
+                            value={stageName}
+                            onChange={(e) => handleUpdateLevelField(lvl.id, 'name', e.target.value)}
+                            placeholder={lvl.name}
+                            className="w-full px-2 py-1 text-xs font-bold text-white font-display bg-slate-900/80 border border-slate-800 focus:border-cyan-500/60 rounded-lg outline-none"
+                          />
                         </div>
 
                         {isModified && (
                           <button
+                            type="button"
                             onClick={() => handleResetLevel(lvl.id)}
-                            className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1"
+                            className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1 shrink-0"
                           >
                             <RotateCcw className="w-3 h-3" />
                             Padrão
@@ -3197,12 +3299,67 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         )}
                       </div>
 
-                      {/* Sliders Grid */}
+                      {/* Stage Time Limit + Sliders Grid */}
                       <div className="space-y-3 text-xs">
-                        {/* Duration Slider */}
+                        {/* Total Stage Duration (Seconds) */}
+                        <div className="p-2.5 rounded-lg bg-slate-900/90 border border-indigo-500/30 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-slate-200 font-semibold">
+                              <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                              <span>Tempo Total da Fase:</span>
+                            </span>
+                            <span
+                              className={`font-mono-code font-bold ${
+                                isTimed ? 'text-indigo-300' : 'text-slate-400'
+                              }`}
+                            >
+                              {isTimed ? `${stageDurationSec}s (Cronometrado)` : 'Por Qtd. de Alvos'}
+                            </span>
+                          </div>
+
+                          <input
+                            type="range"
+                            min="0"
+                            max="180"
+                            step="5"
+                            value={stageDurationSec}
+                            onChange={(e) =>
+                              handleUpdateLevelField(lvl.id, 'stageDurationSec', Number(e.target.value))
+                            }
+                            className="w-full accent-indigo-400 cursor-pointer"
+                          />
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {[
+                              { label: 'Por Alvos (0s)', val: 0 },
+                              { label: '15s', val: 15 },
+                              { label: '30s', val: 30 },
+                              { label: '45s', val: 45 },
+                              { label: '60s', val: 60 },
+                              { label: '90s', val: 90 },
+                            ].map((preset) => (
+                              <button
+                                key={preset.val}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateLevelField(lvl.id, 'stageDurationSec', preset.val)
+                                }
+                                className={`px-2 py-0.5 rounded text-[10px] font-mono-code font-bold border transition ${
+                                  stageDurationSec === preset.val
+                                    ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200'
+                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Exposure Duration per Target Slider */}
                         <div>
                           <div className="flex justify-between text-slate-300 mb-1">
-                            <span>Tempo de Exposição:</span>
+                            <span>Exposição por Alvo (Velocidade):</span>
                             <span className="font-mono-code font-bold text-cyan-400">{duration}ms</span>
                           </div>
                           <input
@@ -3237,20 +3394,43 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           />
                         </div>
 
-                        {/* Count & Traps */}
-                        <div className="grid grid-cols-2 gap-3 pt-1">
+                        {/* Count, Simultaneous Targets & Traps */}
+                        <div className="grid grid-cols-3 gap-2 pt-1">
                           <div>
-                            <span className="text-[11px] text-slate-400 block mb-1">Qtd. Alvos:</span>
+                            <span className="text-[11px] text-slate-400 block mb-1">
+                              {isTimed ? 'Qtd. (desat.)' : 'Qtd. Alvos:'}
+                            </span>
                             <input
                               type="number"
                               min="5"
-                              max="60"
+                              max="120"
+                              disabled={isTimed}
                               value={count}
                               onChange={(e) =>
                                 handleUpdateLevelField(lvl.id, 'targetCount', Number(e.target.value))
                               }
-                              className="w-full px-2.5 py-1 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
+                              className={`w-full px-2 py-1 text-xs border rounded-lg font-mono-code ${
+                                isTimed
+                                  ? 'bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed'
+                                  : 'bg-slate-900 border-slate-700 text-white'
+                              }`}
                             />
+                          </div>
+
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-1">Simultâneos:</span>
+                            <select
+                              value={multiMax}
+                              onChange={(e) =>
+                                handleUpdateLevelField(lvl.id, 'multiTargetMax', Number(e.target.value))
+                              }
+                              className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
+                            >
+                              <option value="1">1 por vez</option>
+                              <option value="2">Até 2</option>
+                              <option value="3">Até 3</option>
+                              <option value="4">Até 4</option>
+                            </select>
                           </div>
 
                           <div>
@@ -3262,7 +3442,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                               }
                               className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
                             >
-                              <option value="0">0% (Sem Bombas)</option>
+                              <option value="0">0% (Sem)</option>
                               <option value="10">10%</option>
                               <option value="20">20%</option>
                               <option value="30">30%</option>

@@ -190,6 +190,8 @@ export interface AppAdminSettings {
   uiCustomization: AppCustomizationConfig;
   mobileConfig: MobileOptimizationConfig;
   customLevelConfigs: Record<number, Partial<LevelConfig>>;
+  singleStageOnly?: boolean; // When true, game uses only a single configured stage
+  singleStageId?: number; // Which stage template (1..6) is used in single-stage mode
   tournamentMode: boolean; // Strict tournament mode: disables dev cheats
   adminDisplayName: string;
   branding: BrandingColorsConfig;
@@ -221,6 +223,7 @@ export interface LevelConfig {
   subtitle: string;
   description: string;
   targetCount: number;
+  stageDurationSec?: number; // 0 or undefined = target-count mode; > 0 = timed stage duration in seconds
   baseDurationMs: number; // how long each figure stays
   spawnDelayMinMs: number;
   spawnDelayMaxMs: number;

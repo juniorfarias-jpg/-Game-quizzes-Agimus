@@ -20,7 +20,7 @@ import { CustomCrosshair } from './CustomCrosshair';
 import { PestSprite, PEST_META } from './PestSprite';
 import { WalkingCats } from './WalkingCats';
 import { getRoomTheme, getRoomSceneImage } from '../utils/roomThemes';
-import { Volume2, VolumeX, RotateCcw, Play, Flame, Target, Zap, ShieldAlert, Sliders, Minimize2, Maximize2, Smartphone, X } from 'lucide-react';
+import { Volume2, VolumeX, RotateCcw, Play, Flame, Target, Zap, ShieldAlert, Sliders, Minimize2, Maximize2, Smartphone, X, Clock } from 'lucide-react';
 
 interface ArenaProps {
   level: LevelConfig;
@@ -117,7 +117,10 @@ export const Arena: React.FC<ArenaProps> = ({
   const [activeFigures, setActiveFigures] = useState<TargetFigureData[]>([]);
   const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);
   
-  // Stats
+  // Stats & Stage Timer
+  const stageDurationSec = Math.max(0, Math.round(level.stageDurationSec ?? 0));
+  const isTimedStage = stageDurationSec > 0;
+  const [timeLeftSec, setTimeLeftSec] = useState<number>(stageDurationSec);
   const [spawnedCount, setSpawnedCount] = useState<number>(0);
   const [score, setScore] = useState<number>(0);
   const [combo, setCombo] = useState<number>(0);
@@ -275,12 +278,32 @@ export const Arena: React.FC<ArenaProps> = ({
     } catch {}
   }, []);
 
+  useEffect(() => {
+    setTimeLeftSec(stageDurationSec);
+  }, [stageDurationSec, level.id]);
+
+  // Timed stage countdown (when stageDurationSec > 0)
+  useEffect(() => {
+    if (gameState !== 'playing' || !isTimedStage) return;
+    if (timeLeftSec <= 0) {
+      clearAllTimeouts();
+      setActiveFigures([]);
+      setGameState('ended');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setTimeLeftSec((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [gameState, isTimedStage, timeLeftSec]);
+
   const handleStartGame = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (onBeforeStart && !onBeforeStart()) {
       return;
     }
     tryEnterFullscreen();
+    setTimeLeftSec(stageDurationSec);
     setCountdown(3);
     setGameState('countdown');
   };
@@ -291,10 +314,11 @@ export const Arena: React.FC<ArenaProps> = ({
     if (autoStartSignal > 0 && autoStartSignal !== prevAutoStartRef.current) {
       prevAutoStartRef.current = autoStartSignal;
       tryEnterFullscreen();
+      setTimeLeftSec(stageDurationSec);
       setCountdown(3);
       setGameState('countdown');
     }
-  }, [autoStartSignal, tryEnterFullscreen]);
+  }, [autoStartSignal, tryEnterFullscreen, stageDurationSec]);
 
   const isLivingRoomMode =
     sceneConfig?.mode === 'living_room_pests' && !(customImage?.enabled && customImage.imageUrl);
@@ -310,7 +334,7 @@ export const Arena: React.FC<ArenaProps> = ({
     if (gameState !== 'playing') return;
 
     setSpawnedCount((prev) => {
-      if (prev >= level.targetCount) {
+      if (!isTimedStage && prev >= level.targetCount) {
         return prev;
       }
 
@@ -432,13 +456,13 @@ export const Arena: React.FC<ArenaProps> = ({
 
       return prev + 1;
     });
-  }, [gameState, level, isLivingRoomMode, sceneConfig, devOverrides, isMobileViewport, mobileConfig, useVerticalSceneImg, activeRoomTheme]);
+  }, [gameState, level, isLivingRoomMode, sceneConfig, devOverrides, isMobileViewport, mobileConfig, useVerticalSceneImg, activeRoomTheme, isTimedStage]);
 
   // Schedule next spawns while playing
   useEffect(() => {
     if (gameState !== 'playing') return;
 
-    if (spawnedCount >= level.targetCount && activeFigures.length === 0) {
+    if (!isTimedStage && spawnedCount >= level.targetCount && activeFigures.length === 0) {
       // Level complete!
       const endTimer = setTimeout(() => {
         setGameState('ended');
@@ -446,7 +470,7 @@ export const Arena: React.FC<ArenaProps> = ({
       return () => clearTimeout(endTimer);
     }
 
-    if (spawnedCount < level.targetCount) {
+    if (isTimedStage || spawnedCount < level.targetCount) {
       const activeCount = activeFigures.length;
       if (activeCount < level.multiTargetMax) {
         const delay = Math.random() * (level.spawnDelayMaxMs - level.spawnDelayMinMs) + level.spawnDelayMinMs;
@@ -457,7 +481,7 @@ export const Arena: React.FC<ArenaProps> = ({
         return () => clearTimeout(timer);
       }
     }
-  }, [gameState, spawnedCount, activeFigures.length, level, spawnTarget]);
+  }, [gameState, spawnedCount, activeFigures.length, level, spawnTarget, isTimedStage]);
 
   // Moving targets tick loop (Levels 4, 5, 6 or Dev Override)
   const isMovingActive = devOverrides?.movingTargetsOverride != null
@@ -820,22 +844,82 @@ export const Arena: React.FC<ArenaProps> = ({
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center font-display font-bold text-xs sm:text-base text-indigo-400 shrink-0">
               {level.id}
             </div>
-            <div className="min-w-0">
+              <div className="min-w-0">
               <div className="text-[10px] sm:text-xs font-semibold tracking-wider text-indigo-400 uppercase font-display truncate max-w-[115px] sm:max-w-none">
                 {level.name}
               </div>
-              <div className="text-[11px] sm:text-xs text-slate-400">
-                Alvos: <span className="text-white font-mono-code font-bold">{spawnedCount}/{level.targetCount}</span>
-              </div>
+              {isTimedStage ? (
+                <div className="text-[11px] sm:text-xs text-slate-300 flex items-center gap-1.5">
+                  <span>Tempo:</span>
+                  <span
+                    className={`font-mono-code font-bold ${
+                      timeLeftSec <= 5
+                        ? 'text-rose-400 animate-pulse'
+                        : timeLeftSec <= 10
+                        ? 'text-amber-400'
+                        : 'text-cyan-400'
+                    }`}
+                  >
+                    {timeLeftSec}s
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-400">
+                    Acertos: <strong className="text-white font-mono-code">{hits}</strong>
+                  </span>
+                </div>
+              ) : (
+                <div className="text-[11px] sm:text-xs text-slate-400">
+                  Alvos: <span className="text-white font-mono-code font-bold">{spawnedCount}/{level.targetCount}</span>
+                </div>
+              )}
             </div>
           </div>
         ) : (
           <div />
         )}
 
+        {/* Standalone Timer Pill if HUD Metrics and Stage Info are hidden during timed stage */}
+        {isTimedStage && uiCustomization?.showHudMetrics === false && uiCustomization?.showHudStageInfo === false && (
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-950/80 border border-cyan-500/40">
+            <Clock className={`w-3.5 h-3.5 ${timeLeftSec <= 5 ? 'text-rose-400 animate-pulse' : 'text-cyan-400'}`} />
+            <span className={`font-mono-code text-xs sm:text-sm font-bold ${timeLeftSec <= 5 ? 'text-rose-400' : 'text-white'}`}>
+              {timeLeftSec}s
+            </span>
+          </div>
+        )}
+
         {/* Real-time Reflex Metrics */}
         {uiCustomization?.showHudMetrics !== false && (
           <div className="flex items-center gap-2.5 sm:gap-6">
+            {/* Timed Stage Countdown */}
+            {isTimedStage && (
+              <div className="flex items-center gap-1 sm:gap-2 px-2 py-0.5 rounded-lg bg-slate-950/70 border border-slate-700/70">
+                <Clock
+                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                    timeLeftSec <= 5
+                      ? 'text-rose-400 animate-pulse'
+                      : timeLeftSec <= 10
+                      ? 'text-amber-400'
+                      : 'text-cyan-400'
+                  }`}
+                />
+                <div>
+                  <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Tempo</div>
+                  <div
+                    className={`font-mono-code text-xs sm:text-sm font-bold tabular-nums ${
+                      timeLeftSec <= 5
+                        ? 'text-rose-400'
+                        : timeLeftSec <= 10
+                        ? 'text-amber-400'
+                        : 'text-white'
+                    }`}
+                  >
+                    {timeLeftSec}s
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Reaction Speed Indicator */}
             <div className="flex items-center gap-1 sm:gap-2">
               <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
@@ -1119,7 +1203,11 @@ export const Arena: React.FC<ArenaProps> = ({
               {/* Stage Parameters Clean Metadata */}
               {uiCustomization?.showStartStageMetadata !== false && (
                 <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs font-mono-code text-slate-300">
-                  <span>{level.targetCount} Alvos</span>
+                  {isTimedStage ? (
+                    <span>Duração: {stageDurationSec}s</span>
+                  ) : (
+                    <span>{level.targetCount} Alvos</span>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span>Tolerância: {level.baseDurationMs}ms</span>
                   {level.trapChance > 0 && (
@@ -1176,9 +1264,11 @@ export const Arena: React.FC<ArenaProps> = ({
               {countdown}
             </div>
             <div className="mt-4 text-xs text-slate-400 flex items-center gap-2">
-              <span>Fase {level.id}: {level.subtitle}</span>
+              <span>{level.name}</span>
               <span>·</span>
-              <span>{level.baseDurationMs}ms de tolerância</span>
+              <span>
+                {isTimedStage ? `Duração: ${stageDurationSec}s` : `${level.targetCount} alvos`} · {level.baseDurationMs}ms/alvo
+              </span>
             </div>
           </div>
         )}
