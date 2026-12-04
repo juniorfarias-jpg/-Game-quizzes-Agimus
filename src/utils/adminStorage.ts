@@ -125,6 +125,13 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
     submitButtonTextColor: '#020617',
     customFields: [],
   },
+  pdfReportConfig: {
+    showLogo: true,
+    customTitle: '',
+    customSubtitle: '',
+    showGeneratedDate: true,
+    customFooterText: '',
+  },
 };
 
 export function loadAdminSettings(): AppAdminSettings {
@@ -169,6 +176,10 @@ export function loadAdminSettings(): AppAdminSettings {
         customFields: Array.isArray(parsed.registration?.customFields)
           ? parsed.registration.customFields
           : DEFAULT_ADMIN_SETTINGS.registration.customFields,
+      },
+      pdfReportConfig: {
+        ...DEFAULT_ADMIN_SETTINGS.pdfReportConfig!,
+        ...(parsed.pdfReportConfig || {}),
       },
     };
   } catch {

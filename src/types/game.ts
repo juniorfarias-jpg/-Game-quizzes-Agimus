@@ -213,6 +213,14 @@ export interface AuthenticatedStaffSession {
   isMaster?: boolean;
 }
 
+export interface PdfReportConfig {
+  showLogo: boolean;
+  customTitle: string;
+  customSubtitle: string;
+  showGeneratedDate: boolean;
+  customFooterText: string;
+}
+
 export interface AppAdminSettings {
   passwordHash: string; // Master administrator password
   lockEntireAppWithPassword: boolean; // Require password to access and play the game
@@ -230,6 +238,7 @@ export interface AppAdminSettings {
   branding: BrandingColorsConfig;
   logo: CompanyLogoConfig;
   registration: RegistrationFormConfig;
+  pdfReportConfig?: PdfReportConfig;
 }
 
 export interface TargetFigureData {

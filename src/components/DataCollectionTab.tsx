@@ -3,6 +3,7 @@ import {
   PlayerRegistration,
   LeaderboardEntry,
   CustomRegistrationField,
+  PdfReportConfig,
 } from '../types/game';
 import { exportDataToExcel, exportDataToPDF } from '../utils/exportData';
 import {
@@ -17,6 +18,9 @@ import {
   Trash2,
   CheckCircle2,
   XCircle,
+  Sliders,
+  Save,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface DataCollectionTabProps {
@@ -24,7 +28,11 @@ interface DataCollectionTabProps {
   leaderboardEntries: LeaderboardEntry[];
   configuredCustomFields?: CustomRegistrationField[];
   companyName?: string;
+  logoUrl?: string;
   primaryColor?: string;
+  pdfConfig?: PdfReportConfig;
+  onUpdatePdfConfig?: (config: PdfReportConfig) => void;
+  onSavePdfConfig?: (config: PdfReportConfig) => void;
   isFullAdmin: boolean;
   onDeleteRegistration?: (id: string) => void;
   onClearRegistrations?: () => void;
@@ -32,12 +40,24 @@ interface DataCollectionTabProps {
   onNotify?: (msg: string) => void;
 }
 
+const DEFAULT_PDF_CONFIG: PdfReportConfig = {
+  showLogo: true,
+  customTitle: '',
+  customSubtitle: '',
+  showGeneratedDate: true,
+  customFooterText: '',
+};
+
 export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
   registrations,
   leaderboardEntries,
   configuredCustomFields = [],
   companyName = 'AGIMUS',
+  logoUrl = '',
   primaryColor = '#00d2ff',
+  pdfConfig,
+  onUpdatePdfConfig,
+  onSavePdfConfig,
   isFullAdmin,
   onDeleteRegistration,
   onClearRegistrations,
@@ -47,6 +67,24 @@ export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
   const [viewFilter, setViewFilter] = useState<'all' | 'registrations' | 'leaderboard'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('all');
+  const [showPdfEditor, setShowPdfEditor] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const effectivePdfConfig: PdfReportConfig = {
+    ...DEFAULT_PDF_CONFIG,
+    ...(pdfConfig || {}),
+  };
+
+  const updatePdfField = <K extends keyof PdfReportConfig>(
+    key: K,
+    value: PdfReportConfig[K]
+  ) => {
+    const next: PdfReportConfig = {
+      ...effectivePdfConfig,
+      [key]: value,
+    };
+    onUpdatePdfConfig?.(next);
+  };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -116,16 +154,23 @@ export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
     onNotify?.('Arquivo Excel (.xlsx) exportado com sucesso!');
   };
 
-  const handleExportPDF = () => {
-    exportDataToPDF({
-      registrations: filteredRegistrations,
-      leaderboard: filteredLeaderboard,
-      configuredCustomFields,
-      companyName,
-      primaryColor,
-      scope: viewFilter,
-    });
-    onNotify?.('Relatório PDF exportado com sucesso!');
+  const handleExportPDF = async () => {
+    setIsExportingPdf(true);
+    try {
+      await exportDataToPDF({
+        registrations: filteredRegistrations,
+        leaderboard: filteredLeaderboard,
+        configuredCustomFields,
+        companyName,
+        logoUrl,
+        primaryColor,
+        pdfConfig: effectivePdfConfig,
+        scope: viewFilter,
+      });
+      onNotify?.('Relatório PDF exportado com sucesso!');
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const handleExportCSV = () => {
@@ -194,6 +239,9 @@ export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
   };
 
   const hasAnyData = filteredRegistrations.length > 0 || filteredLeaderboard.length > 0;
+  const previewTitle =
+    effectivePdfConfig.customTitle.trim() ||
+    `${companyName.toUpperCase()} — Dados Recolhidos & Ranking`;
 
   return (
     <div className="space-y-5">
@@ -210,6 +258,22 @@ export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isFullAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowPdfEditor((prev) => !prev)}
+              className={`px-3 py-2 text-xs font-semibold rounded-xl border flex items-center gap-1.5 transition ${
+                showPdfEditor
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                  : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700 text-slate-200'
+              }`}
+              title="Editar logo e textos do cabeçalho do PDF"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Editar Cabeçalho PDF</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportExcel}
@@ -223,11 +287,11 @@ export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
           <button
             type="button"
             onClick={handleExportPDF}
-            disabled={!hasAnyData}
+            disabled={!hasAnyData || isExportingPdf}
             className="px-3.5 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl flex items-center gap-1.5 transition shadow-md active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <FileText className="w-4 h-4" />
-            <span>Exportar PDF (.pdf)</span>
+            <span>{isExportingPdf ? 'Gerando PDF...' : 'Exportar PDF (.pdf)'}</span>
           </button>
 
           <button
@@ -242,6 +306,145 @@ export const DataCollectionTab: React.FC<DataCollectionTabProps> = ({
           </button>
         </div>
       </div>
+
+      {/* PDF Header & Logo Editor (Admin Only) */}
+      {isFullAdmin && showPdfEditor && (
+        <div className="p-4 sm:p-5 bg-slate-950/90 border border-cyan-500/40 rounded-2xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
+                <FileText className="w-4 h-4 text-rose-400" />
+                <span>Personalizar Logo &amp; Textos do Relatório PDF</span>
+              </h4>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                O PDF usa automaticamente o logotipo inserido no cabeçalho do jogo e os textos editáveis abaixo.
+              </p>
+            </div>
+
+            {onSavePdfConfig && (
+              <button
+                type="button"
+                onClick={() => onSavePdfConfig(effectivePdfConfig)}
+                className="px-3.5 py-1.5 text-xs font-bold text-slate-950 rounded-lg flex items-center gap-1.5 transition shadow active:scale-95"
+                style={{ backgroundColor: primaryColor }}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Salvar Modelo PDF</span>
+              </button>
+            )}
+          </div>
+
+          {/* Live PDF Banner Preview */}
+          <div className="rounded-xl overflow-hidden border border-slate-800 shadow-lg">
+            <div className="bg-[#0b1222] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {effectivePdfConfig.showLogo && logoUrl && (
+                  <img
+                    src={logoUrl}
+                    alt="Logo no PDF"
+                    className="h-10 max-w-[140px] object-contain shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {previewTitle}
+                  </div>
+                  {effectivePdfConfig.customSubtitle.trim() && (
+                    <div className="text-[11px] text-slate-300 truncate">
+                      {effectivePdfConfig.customSubtitle.trim()}
+                    </div>
+                  )}
+                  {effectivePdfConfig.showGeneratedDate && (
+                    <div className="text-[10px] text-slate-400">
+                      Gerado em: {new Date().toLocaleString('pt-PT')}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="text-[11px] font-bold text-white whitespace-nowrap">
+                Inscritos: {filteredRegistrations.length} | Ranking: {filteredLeaderboard.length} | Recorde:{' '}
+                {bestScoreOverall.toLocaleString('pt-PT')} pts
+              </div>
+            </div>
+            <div className="h-1 w-full" style={{ backgroundColor: primaryColor }} />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Texto do Título no Cabeçalho do PDF:
+              </label>
+              <input
+                type="text"
+                value={effectivePdfConfig.customTitle}
+                onChange={(e) => updatePdfField('customTitle', e.target.value)}
+                placeholder={`${companyName.toUpperCase()} — Dados Recolhidos & Ranking`}
+                maxLength={120}
+                className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Subtítulo / Descrição (opcional):
+              </label>
+              <input
+                type="text"
+                value={effectivePdfConfig.customSubtitle}
+                onChange={(e) => updatePdfField('customSubtitle', e.target.value)}
+                placeholder="Ex: Evento Pet Festival · Estande Oficial"
+                maxLength={140}
+                className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Texto do Rodapé (opcional):
+              </label>
+              <input
+                type="text"
+                value={effectivePdfConfig.customFooterText}
+                onChange={(e) => updatePdfField('customFooterText', e.target.value)}
+                placeholder={`${companyName} · Relatório Oficial`}
+                maxLength={100}
+                className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
+            <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={effectivePdfConfig.showLogo}
+                onChange={(e) => updatePdfField('showLogo', e.target.checked)}
+                className="accent-cyan-400"
+              />
+              <span className="flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Incluir logotipo do cabeçalho do jogo no PDF</span>
+              </span>
+            </label>
+
+            <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={effectivePdfConfig.showGeneratedDate}
+                onChange={(e) => updatePdfField('showGeneratedDate', e.target.checked)}
+                className="accent-cyan-400"
+              />
+              <span>Exibir data e hora (&quot;Gerado em...&quot;)</span>
+            </label>
+
+            {effectivePdfConfig.showLogo && !logoUrl && (
+              <span className="text-[11px] text-amber-400">
+                Obs.: nenhum logotipo carregado na aba &quot;Cores &amp; Logotipo&quot;.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

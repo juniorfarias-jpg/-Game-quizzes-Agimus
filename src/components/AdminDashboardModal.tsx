@@ -1052,7 +1052,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               leaderboardEntries={leaderboardEntries}
               configuredCustomFields={settingsDraft.registration.customFields || []}
               companyName={settingsDraft.logo.companyName || 'AGIMUS'}
+              logoUrl={settingsDraft.logo.enabled ? settingsDraft.logo.logoUrl : ''}
               primaryColor={settingsDraft.branding.primaryColor}
+              pdfConfig={settingsDraft.pdfReportConfig}
+              onUpdatePdfConfig={(cfg) =>
+                setSettingsDraft((prev) => ({ ...prev, pdfReportConfig: cfg }))
+              }
+              onSavePdfConfig={(cfg) => {
+                const updated = { ...settingsDraft, pdfReportConfig: cfg };
+                setSettingsDraft(updated);
+                onSaveAdminSettings(updated);
+                showToast('Modelo de cabeçalho do PDF salvo na nuvem!');
+              }}
               isFullAdmin={isFullAdmin}
               onDeleteRegistration={onDeleteRegistration}
               onClearRegistrations={onClearRegistrations}

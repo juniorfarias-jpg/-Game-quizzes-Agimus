@@ -156,6 +156,10 @@ export function subscribeToCloudSettings(
                 ? cloudData.registration.customFields
                 : DEFAULT_ADMIN_SETTINGS.registration.customFields,
             },
+            pdfReportConfig: {
+              ...DEFAULT_ADMIN_SETTINGS.pdfReportConfig!,
+              ...(cloudData.pdfReportConfig || {}),
+            },
           };
           saveAdminSettings(merged);
           onUpdate(merged);

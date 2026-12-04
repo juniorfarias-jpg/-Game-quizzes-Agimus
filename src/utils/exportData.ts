@@ -5,6 +5,7 @@ import {
   PlayerRegistration,
   LeaderboardEntry,
   CustomRegistrationField,
+  PdfReportConfig,
 } from '../types/game';
 
 interface ExportReportParams {
@@ -12,7 +13,9 @@ interface ExportReportParams {
   leaderboard: LeaderboardEntry[];
   configuredCustomFields?: CustomRegistrationField[];
   companyName?: string;
+  logoUrl?: string;
   primaryColor?: string;
+  pdfConfig?: PdfReportConfig;
   scope?: 'all' | 'registrations' | 'leaderboard';
 }
 
@@ -87,6 +90,66 @@ function autoFitColumns(rows: (string | number)[][]): { wch: number }[] {
     widths.push({ wch: Math.min(42, maxLen + 3) });
   }
   return widths;
+}
+
+async function loadLogoAsPngDataUrl(
+  url: string
+): Promise<{ dataUrl: string; width: number; height: number } | null> {
+  if (!url || !url.trim()) return null;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+
+    const timeout = setTimeout(() => {
+      resolve(null);
+    }, 5000);
+
+    img.onload = () => {
+      clearTimeout(timeout);
+      try {
+        const naturalW = img.naturalWidth || img.width || 240;
+        const naturalH = img.naturalHeight || img.height || 80;
+        const maxCanvasDim = 640;
+        const scale = Math.min(1, maxCanvasDim / Math.max(naturalW, naturalH));
+        // Upscale tiny icons/SVGs so they look sharp in PDF
+        const minTarget = 240;
+        const upScale =
+          Math.max(naturalW, naturalH) < minTarget
+            ? minTarget / Math.max(naturalW, naturalH)
+            : scale;
+
+        const targetW = Math.max(1, Math.round(naturalW * upScale));
+        const targetH = Math.max(1, Math.round(naturalH * upScale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const pngDataUrl = canvas.toDataURL('image/png');
+        resolve({
+          dataUrl: pngDataUrl,
+          width: naturalW,
+          height: naturalH,
+        });
+      } catch {
+        resolve(null);
+      }
+    };
+
+    img.onerror = () => {
+      clearTimeout(timeout);
+      resolve(null);
+    };
+
+    img.src = url;
+  });
 }
 
 export function exportDataToExcel({
@@ -189,14 +252,16 @@ export function exportDataToExcel({
   XLSX.writeFile(wb, `${makeSlug(companyName)}_${suffix}_${dateTag}.xlsx`);
 }
 
-export function exportDataToPDF({
+export async function exportDataToPDF({
   registrations,
   leaderboard,
   configuredCustomFields,
   companyName = 'AGIMUS',
+  logoUrl = '',
   primaryColor = '#0284c7',
+  pdfConfig,
   scope = 'all',
-}: ExportReportParams): void {
+}: ExportReportParams): Promise<void> {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -207,37 +272,83 @@ export function exportDataToPDF({
   const pageWidth = doc.internal.pageSize.getWidth();
   const generatedAt = new Date().toLocaleString('pt-PT');
 
+  const shouldShowLogo = pdfConfig?.showLogo !== false && Boolean(logoUrl?.trim());
+  const logoInfo = shouldShowLogo ? await loadLogoAsPngDataUrl(logoUrl.trim()) : null;
+
+  const bannerHeight = 28;
+
   // Top Header Banner
   doc.setFillColor(11, 18, 34);
-  doc.rect(0, 0, pageWidth, 26, 'F');
+  doc.rect(0, 0, pageWidth, bannerHeight, 'F');
   doc.setFillColor(pr, pg, pb);
-  doc.rect(0, 25, pageWidth, 1.5, 'F');
+  doc.rect(0, bannerHeight, pageWidth, 1.5, 'F');
+
+  let textStartX = 14;
+
+  if (logoInfo) {
+    const maxLogoW = 46;
+    const maxLogoH = 18;
+    const ratio = Math.min(maxLogoW / logoInfo.width, maxLogoH / logoInfo.height);
+    const drawW = logoInfo.width * ratio;
+    const drawH = logoInfo.height * ratio;
+    const logoY = (bannerHeight - drawH) / 2;
+
+    doc.addImage(logoInfo.dataUrl, 'PNG', 14, logoY, drawW, drawH, undefined, 'FAST');
+    textStartX = 14 + drawW + 6;
+  }
+
+  const headerTitle =
+    pdfConfig?.customTitle?.trim() ||
+    `${companyName.toUpperCase()} — Dados Recolhidos & Ranking`;
+  const headerSubtitle = pdfConfig?.customSubtitle?.trim() || '';
+  const showDate = pdfConfig?.showGeneratedDate !== false;
 
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(16);
+  doc.setFontSize(15);
   doc.setFont('helvetica', 'bold');
-  doc.text(`${companyName.toUpperCase()} — Dados Recolhidos & Ranking`, 14, 12);
+
+  const maxTitleWidth = Math.max(80, pageWidth - textStartX - 90);
+  const wrappedTitle = doc.splitTextToSize(headerTitle, maxTitleWidth);
+  const titleLines = Array.isArray(wrappedTitle) ? wrappedTitle.slice(0, 2) : [String(wrappedTitle)];
+
+  if (titleLines.length === 1) {
+    doc.text(titleLines[0], textStartX, headerSubtitle && showDate ? 10.5 : 12.5);
+  } else {
+    doc.setFontSize(13);
+    doc.text(titleLines[0], textStartX, 9.5);
+    doc.text(titleLines[1], textStartX, 15);
+  }
 
   doc.setTextColor(180, 198, 220);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Gerado em: ${generatedAt}`, 14, 19);
+
+  if (headerSubtitle && showDate) {
+    doc.text(headerSubtitle, textStartX, titleLines.length > 1 ? 20.5 : 17.5);
+    doc.text(`Gerado em: ${generatedAt}`, textStartX, titleLines.length > 1 ? 25 : 22.8);
+  } else if (headerSubtitle) {
+    doc.text(headerSubtitle, textStartX, titleLines.length > 1 ? 21.5 : 19.5);
+  } else if (showDate) {
+    doc.text(`Gerado em: ${generatedAt}`, textStartX, titleLines.length > 1 ? 21.5 : 19.5);
+  }
 
   const sortedLeaderboard = [...leaderboard].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     return a.averageReactionMs - b.averageReactionMs;
   });
 
-  const bestScore = sortedLeaderboard.length > 0
-    ? sortedLeaderboard[0].score
-    : registrations.reduce((max, r) => Math.max(max, r.bestScore || 0), 0);
+  const bestScore =
+    sortedLeaderboard.length > 0
+      ? sortedLeaderboard[0].score
+      : registrations.reduce((max, r) => Math.max(max, r.bestScore || 0), 0);
 
   const summaryRight = `Inscritos: ${registrations.length}  |  Ranking: ${sortedLeaderboard.length}  |  Recorde: ${bestScore.toLocaleString('pt-PT')} pts`;
   doc.setTextColor(255, 255, 255);
+  doc.setFontSize(9.5);
   doc.setFont('helvetica', 'bold');
-  doc.text(summaryRight, pageWidth - 14, 15, { align: 'right' });
+  doc.text(summaryRight, pageWidth - 14, 15.5, { align: 'right' });
 
-  let currentY = 34;
+  let currentY = 36;
 
   // Section 1: Registrations
   if (scope === 'all' || scope === 'registrations') {
@@ -252,7 +363,6 @@ export function exportDataToPDF({
       configuredCustomFields
     );
 
-    // Keep PDF columns readable: include custom fields inline or as columns when up to 4 custom fields
     const includeSeparateCustomCols = customIds.length > 0 && customIds.length <= 4;
 
     const regHead = [
@@ -273,21 +383,23 @@ export function exportDataToPDF({
 
     const regBody =
       registrations.length === 0
-        ? [[
-            '-',
-            'Nenhum participante inscrito até o momento.',
-            '-',
-            '-',
-            '-',
-            ...(includeSeparateCustomCols
-              ? customIds.map(() => '-')
-              : customIds.length > 0
-              ? ['-']
-              : []),
-            '-',
-            '-',
-            '-',
-          ]]
+        ? [
+            [
+              '-',
+              'Nenhum participante inscrito até o momento.',
+              '-',
+              '-',
+              '-',
+              ...(includeSeparateCustomCols
+                ? customIds.map(() => '-')
+                : customIds.length > 0
+                ? ['-']
+                : []),
+              '-',
+              '-',
+              '-',
+            ],
+          ]
         : registrations.map((r, idx) => {
             const empresaCargo = [r.company, r.cargo].filter(Boolean).join(' · ') || '-';
             const perf =
@@ -418,12 +530,14 @@ export function exportDataToPDF({
   // Page footer numbering
   const totalPages = doc.getNumberOfPages();
   const pageHeight = doc.internal.pageSize.getHeight();
+  const footerPrefix =
+    pdfConfig?.customFooterText?.trim() || `${companyName} · Relatório Oficial`;
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `${companyName} · Relatório Oficial · Página ${p} de ${totalPages}`,
+      `${footerPrefix} · Página ${p} de ${totalPages}`,
       pageWidth / 2,
       pageHeight - 7,
       { align: 'center' }
