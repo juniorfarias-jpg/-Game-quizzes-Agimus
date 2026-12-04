@@ -9,7 +9,9 @@ import {
   CompanyLogoConfig,
   RegistrationFormConfig,
   PestKind,
-  RoomThemeId
+  RoomThemeId,
+  CustomFieldType,
+  CustomRegistrationField
 } from '../types/game';
 import { LEVELS } from '../utils/levels';
 import { updateAdminPassword } from '../utils/adminStorage';
@@ -55,7 +57,9 @@ import {
   Zap,
   Smartphone,
   Tablet,
-  Monitor
+  Monitor,
+  Plus,
+  Database
 } from 'lucide-react';
 
 interface AdminDashboardModalProps {
@@ -128,6 +132,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   // Room custom scene background file input
   const roomBgInputRef = useRef<HTMLInputElement>(null);
   const [roomBgUrlInput, setRoomBgUrlInput] = useState('');
+
+  // Custom registration field builder state
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
+  const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
+  const [newFieldOptions, setNewFieldOptions] = useState('');
+  const [newFieldRequired, setNewFieldRequired] = useState(false);
 
   if (!isOpen) return null;
 
@@ -517,19 +528,123 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
   };
 
-  // Export registrations as CSV
+  // Add custom registration field helper
+  const handleAddCustomField = (preset?: {
+    label: string;
+    type: CustomFieldType;
+    placeholder?: string;
+    options?: string[];
+    required?: boolean;
+  }) => {
+    const label = (preset ? preset.label : newFieldLabel).trim();
+    if (!label) {
+      showToast('Informe o nome do campo personalizado.');
+      return;
+    }
+
+    const type = preset ? preset.type : newFieldType;
+    const options =
+      preset?.options ||
+      (type === 'select'
+        ? newFieldOptions
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined);
+
+    if (type === 'select' && (!options || options.length < 2)) {
+      showToast('Para lista de opções, informe pelo menos 2 opções separadas por vírgula.');
+      return;
+    }
+
+    const slug = label
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 28);
+
+    const trimmedPlaceholder = (preset ? preset.placeholder || '' : newFieldPlaceholder).trim();
+    const newField: CustomRegistrationField = {
+      id: `${slug || 'campo'}_${Date.now().toString(36)}`,
+      label,
+      type,
+      ...(trimmedPlaceholder ? { placeholder: trimmedPlaceholder } : {}),
+      ...(options && options.length > 0 ? { options } : {}),
+      enabled: true,
+      required: preset ? Boolean(preset.required) : newFieldRequired,
+    };
+
+    setSettingsDraft((prev) => ({
+      ...prev,
+      registration: {
+        ...prev.registration,
+        customFields: [...(prev.registration.customFields || []), newField],
+      },
+    }));
+
+    if (!preset) {
+      setNewFieldLabel('');
+      setNewFieldPlaceholder('');
+      setNewFieldOptions('');
+      setNewFieldRequired(false);
+    }
+    showToast(`Campo "${label}" adicionado! Clique em "Salvar na Nuvem" para gravar.`);
+  };
+
+  // Export registrations as CSV (includes custom fields & performance metrics)
   const handleExportCSV = () => {
     if (registrations.length === 0) return;
 
-    const headers = ['ID', 'Nome', 'Email', 'Telefone', 'Empresa', 'Cargo', 'Data de Inscrição', 'Pontuação Máxima', 'Melhor Tempo (ms)'];
+    const customFieldIds: string[] = [];
+    const customFieldTitles: Record<string, string> = {};
+    (settingsDraft.registration.customFields || []).forEach((cf) => {
+      customFieldIds.push(cf.id);
+      customFieldTitles[cf.id] = cf.label;
+    });
+    registrations.forEach((r) => {
+      if (r.customFields) {
+        Object.keys(r.customFields).forEach((fid) => {
+          if (!customFieldIds.includes(fid)) {
+            customFieldIds.push(fid);
+          }
+          if (!customFieldTitles[fid]) {
+            customFieldTitles[fid] = r.customFieldLabels?.[fid] || fid;
+          }
+        });
+      }
+    });
+
+    const headers = [
+      'ID',
+      'Nome',
+      'Email',
+      'Telefone',
+      'Empresa',
+      'Cargo',
+      ...customFieldIds.map((id) => `"${(customFieldTitles[id] || id).replace(/"/g, '""')}"`),
+      'Consentimento',
+      'Data de Inscrição',
+      'Partidas',
+      'Pontuação Máxima',
+      'Melhor Tempo (ms)',
+    ];
     const rows = registrations.map((r) => [
       r.id,
-      `"${r.playerName.replace(/"/g, '""')}"`,
-      `"${r.email.replace(/"/g, '""')}"`,
-      `"${r.phone.replace(/"/g, '""')}"`,
-      `"${r.company.replace(/"/g, '""')}"`,
-      `"${r.cargo.replace(/"/g, '""')}"`,
+      `"${(r.playerName || '').replace(/"/g, '""')}"`,
+      `"${(r.email || '').replace(/"/g, '""')}"`,
+      `"${(r.phone || '').replace(/"/g, '""')}"`,
+      `"${(r.company || '').replace(/"/g, '""')}"`,
+      `"${(r.cargo || '').replace(/"/g, '""')}"`,
+      ...customFieldIds.map((fid) => {
+        const val = r.customFields?.[fid];
+        if (typeof val === 'boolean') return val ? 'Sim' : 'Não';
+        return `"${String(val ?? '').replace(/"/g, '""')}"`;
+      }),
+      r.consentGiven ? 'Sim' : 'Não',
       `"${new Date(r.createdAt).toLocaleString('pt-PT')}"`,
+      r.gamesPlayed || 0,
       r.bestScore || 0,
       r.bestReactionMs || 0,
     ]);
@@ -2322,43 +2437,89 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: INSCRIÇÕES & FORMULÁRIO DE LEADS */}
+          {/* TAB 2: INSCRIÇÕES & CAPTURA DE DADOS NA BASE DE DADOS */}
           {activeTab === 'registration' && (
             <div className="space-y-6">
-              {/* Gate toggle */}
-              <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-bold text-white flex items-center gap-2">
-                    <Users className="w-4 h-4 text-cyan-400" />
-                    <span>Exigir Cadastro de Jogador Antes de Iniciar a Partida</span>
-                    {settingsDraft.registration.enabled && (
-                      <span className="px-1.5 py-0.2 bg-cyan-400 text-slate-950 text-[9px] font-bold rounded">
-                        ATIVO NO QUIOSQUE
-                      </span>
-                    )}
+              {/* Gate & Frequency Settings */}
+              <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                      <Users className="w-4 h-4 text-cyan-400" />
+                      <span>Capturar Dados do Jogador ao Iniciar o Jogo</span>
+                      {settingsDraft.registration.enabled && (
+                        <span className="px-1.5 py-0.2 bg-cyan-400 text-slate-950 text-[9px] font-bold rounded">
+                          ATIVO NA BASE DE DADOS
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Quando ativado, os campos configurados abaixo são solicitados ao clicar em começar e gravados automaticamente no Firestore.
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    Quando ativado, cada participante deve preencher o formulário antes de jogar.
-                  </div>
+
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.registration.enabled}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        registration: { ...prev.registration, enabled: e.target.checked },
+                      }))
+                    }
+                    className="w-5 h-5 accent-cyan-500 cursor-pointer shrink-0"
+                  />
                 </div>
 
-                <input
-                  type="checkbox"
-                  checked={settingsDraft.registration.enabled}
-                  onChange={(e) =>
-                    setSettingsDraft((prev) => ({
-                      ...prev,
-                      registration: { ...prev.registration, enabled: e.target.checked },
-                    }))
-                  }
-                  className="w-5 h-5 accent-cyan-500 cursor-pointer"
-                />
+                {settingsDraft.registration.enabled && (
+                  <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          registration: { ...prev.registration, captureFrequency: 'once_per_session' },
+                        }))
+                      }
+                      className={`p-3 rounded-xl border text-left transition ${
+                        (settingsDraft.registration.captureFrequency || 'once_per_session') === 'once_per_session'
+                          ? 'bg-cyan-950/40 border-cyan-400'
+                          : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-white">1x por Sessão (Jogador Único)</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Pede os dados apenas na primeira partida; o mesmo jogador pode jogar várias vezes seguidas.
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          registration: { ...prev.registration, captureFrequency: 'every_game' },
+                        }))
+                      }
+                      className={`p-3 rounded-xl border text-left transition ${
+                        settingsDraft.registration.captureFrequency === 'every_game'
+                          ? 'bg-cyan-950/40 border-cyan-400'
+                          : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-white">A Cada Nova Partida (Modo Quiosque)</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Solicita os dados sempre que um novo visitante inicia o jogo no estande / tablet.
+                      </div>
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {/* Form config settings */}
+              {/* Form Texts & Consent */}
               <div className="p-4 bg-slate-950/80 border border-slate-800 rounded-xl space-y-4">
                 <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
-                  Configuração dos Textos e Campos do Formulário
+                  Textos do Formulário &amp; Consentimento
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2397,14 +2558,64 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
                 </div>
 
-                {/* Fields toggle grid */}
-                <div className="space-y-2 pt-2 border-t border-slate-800">
-                  <div className="text-[11px] font-bold text-slate-300 uppercase">
-                    Campos Habilitados no Cadastro
+                {/* Standard Fields toggle grid */}
+                <div className="space-y-2 pt-3 border-t border-slate-800">
+                  <div className="text-[11px] font-bold text-cyan-300 uppercase font-mono-code">
+                    Campos Padrão Capturados ao Iniciar
+                  </div>
+
+                  {/* Name */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-slate-900 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-slate-200 font-medium">Nome / Apelido</span>
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.nameLabel ?? 'Nome Completo / Apelido no Jogo'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, nameLabel: e.target.value },
+                          }))
+                        }
+                        placeholder="Rótulo do campo nome"
+                        className="px-2 py-0.5 text-[11px] bg-slate-900 border border-slate-700 rounded text-slate-300 w-48"
+                      />
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.registration.showName !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              registration: { ...prev.registration, showName: e.target.checked },
+                            }))
+                          }
+                          className="accent-cyan-400"
+                        />
+                        <span>Exibir</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={settingsDraft.registration.showName === false}
+                          checked={settingsDraft.registration.requireName !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              registration: { ...prev.registration, requireName: e.target.checked },
+                            }))
+                          }
+                          className="accent-cyan-400"
+                        />
+                        <span>Obrigatório</span>
+                      </label>
+                    </div>
                   </div>
 
                   {/* Email */}
-                  <div className="flex items-center justify-between py-1 border-b border-slate-900 text-xs">
+                  <div className="flex items-center justify-between py-1.5 border-b border-slate-900 text-xs">
                     <span className="text-slate-300">E-mail corporativo / pessoal</span>
                     <div className="flex items-center gap-4">
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
@@ -2424,6 +2635,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
                         <input
                           type="checkbox"
+                          disabled={!settingsDraft.registration.showEmail}
                           checked={settingsDraft.registration.requireEmail}
                           onChange={(e) =>
                             setSettingsDraft((prev) => ({
@@ -2439,7 +2651,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
 
                   {/* Phone */}
-                  <div className="flex items-center justify-between py-1 border-b border-slate-900 text-xs">
+                  <div className="flex items-center justify-between py-1.5 border-b border-slate-900 text-xs">
                     <span className="text-slate-300">Telefone / WhatsApp</span>
                     <div className="flex items-center gap-4">
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
@@ -2459,6 +2671,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
                         <input
                           type="checkbox"
+                          disabled={!settingsDraft.registration.showPhone}
                           checked={settingsDraft.registration.requirePhone}
                           onChange={(e) =>
                             setSettingsDraft((prev) => ({
@@ -2474,7 +2687,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
 
                   {/* Company */}
-                  <div className="flex items-center justify-between py-1 border-b border-slate-900 text-xs">
+                  <div className="flex items-center justify-between py-1.5 border-b border-slate-900 text-xs">
                     <span className="text-slate-300">Empresa / Organização</span>
                     <div className="flex items-center gap-4">
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
@@ -2494,6 +2707,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
                         <input
                           type="checkbox"
+                          disabled={!settingsDraft.registration.showCompany}
                           checked={settingsDraft.registration.requireCompany}
                           onChange={(e) =>
                             setSettingsDraft((prev) => ({
@@ -2509,7 +2723,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
 
                   {/* Cargo */}
-                  <div className="flex items-center justify-between py-1 text-xs">
+                  <div className="flex items-center justify-between py-1.5 border-b border-slate-900 text-xs">
                     <span className="text-slate-300">Cargo / Função</span>
                     <div className="flex items-center gap-4">
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
@@ -2529,6 +2743,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
                         <input
                           type="checkbox"
+                          disabled={!settingsDraft.registration.showCargo}
                           checked={settingsDraft.registration.requireCargo}
                           onChange={(e) =>
                             setSettingsDraft((prev) => ({
@@ -2542,18 +2757,262 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       </label>
                     </div>
                   </div>
+
+                  {/* Consent toggle + text */}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-300">Caixa de Consentimento RGPD / LGPD</span>
+                      <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.registration.showConsent}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              registration: { ...prev.registration, showConsent: e.target.checked },
+                            }))
+                          }
+                          className="accent-cyan-400"
+                        />
+                        <span>Exibir</span>
+                      </label>
+                    </div>
+                    {settingsDraft.registration.showConsent && (
+                      <textarea
+                        rows={2}
+                        value={settingsDraft.registration.consentText}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, consentText: e.target.value },
+                          }))
+                        }
+                        placeholder="Texto de consentimento..."
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Collected Leads Table */}
+              {/* Custom Dynamic Fields Builder */}
+              <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
+                <div>
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
+                    <Database className="w-4 h-4 text-emerald-400" />
+                    <span>Campos Personalizados para Captura (Qualquer Tipo de Dado)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Crie campos extras (texto, número, lista de seleção, data ou sim/não) ou adicione modelos rápidos abaixo. Todos são gravados na base de dados Firestore.
+                  </p>
+                </div>
+
+                {/* 1-Click Quick Field Templates */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Cidade / Localidade', type: 'text' as CustomFieldType, placeholder: 'Ex: Lisboa / Porto' },
+                    { label: 'Tem Animal de Estimação?', type: 'select' as CustomFieldType, options: ['Cão', 'Gato', 'Cão e Gato', 'Outro', 'Não tenho'] },
+                    { label: 'Nome do Pet', type: 'text' as CustomFieldType, placeholder: 'Ex: Mia / Rex' },
+                    { label: 'Idade', type: 'number' as CustomFieldType, placeholder: 'Ex: 28' },
+                    { label: 'NIF / Contribuinte', type: 'text' as CustomFieldType, placeholder: 'Número fiscal' },
+                    { label: 'Data de Nascimento', type: 'date' as CustomFieldType },
+                    { label: 'Aceita Novidades por WhatsApp', type: 'checkbox' as CustomFieldType },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => handleAddCustomField(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] text-cyan-300 font-semibold flex items-center gap-1 transition"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* New Custom Field Form */}
+                <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl space-y-3">
+                  <div className="text-[11px] font-bold text-slate-300 uppercase">
+                    Criar Novo Campo Personalizado
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Nome do Campo:</label>
+                      <input
+                        type="text"
+                        value={newFieldLabel}
+                        onChange={(e) => setNewFieldLabel(e.target.value)}
+                        placeholder="Ex: Raça do Gato / Distrito"
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Tipo de Dado:</label>
+                      <select
+                        value={newFieldType}
+                        onChange={(e) => setNewFieldType(e.target.value as CustomFieldType)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      >
+                        <option value="text">Texto curto</option>
+                        <option value="number">Número</option>
+                        <option value="select">Lista de opções (Dropdown)</option>
+                        <option value="checkbox">Caixa Sim / Não</option>
+                        <option value="tel">Telefone</option>
+                        <option value="email">E-mail</option>
+                        <option value="date">Data</option>
+                      </select>
+                    </div>
+
+                    {newFieldType === 'select' ? (
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">Opções (separadas por vírgula):</label>
+                        <input
+                          type="text"
+                          value={newFieldOptions}
+                          onChange={(e) => setNewFieldOptions(e.target.value)}
+                          placeholder="Cão, Gato, Ambos"
+                          className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">Exemplo / Dica (opcional):</label>
+                        <input
+                          type="text"
+                          value={newFieldPlaceholder}
+                          onChange={(e) => setNewFieldPlaceholder(e.target.value)}
+                          placeholder="Texto dentro do campo"
+                          className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newFieldRequired}
+                        onChange={(e) => setNewFieldRequired(e.target.checked)}
+                        className="accent-cyan-400"
+                      />
+                      <span>Preenchimento obrigatório</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAddCustomField()}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Adicionar Campo ao Formulário</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Configured Custom Fields List */}
+                {(settingsDraft.registration.customFields || []).length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold text-slate-300 uppercase">
+                      Campos Personalizados Ativos ({(settingsDraft.registration.customFields || []).length})
+                    </div>
+                    {(settingsDraft.registration.customFields || []).map((cf) => (
+                      <div
+                        key={cf.id}
+                        className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white flex items-center gap-2">
+                            <span>{cf.label}</span>
+                            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-[10px] font-mono-code text-cyan-300 uppercase">
+                              {cf.type}
+                            </span>
+                          </div>
+                          {cf.options && cf.options.length > 0 && (
+                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                              Opções: {cf.options.join(' · ')}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <label className="flex items-center gap-1 text-slate-400 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={cf.enabled}
+                              onChange={(e) =>
+                                setSettingsDraft((prev) => ({
+                                  ...prev,
+                                  registration: {
+                                    ...prev.registration,
+                                    customFields: (prev.registration.customFields || []).map((item) =>
+                                      item.id === cf.id ? { ...item, enabled: e.target.checked } : item
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="accent-cyan-400"
+                            />
+                            <span>Exibir</span>
+                          </label>
+
+                          <label className="flex items-center gap-1 text-slate-400 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={!cf.enabled}
+                              checked={cf.required}
+                              onChange={(e) =>
+                                setSettingsDraft((prev) => ({
+                                  ...prev,
+                                  registration: {
+                                    ...prev.registration,
+                                    customFields: (prev.registration.customFields || []).map((item) =>
+                                      item.id === cf.id ? { ...item, required: e.target.checked } : item
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="accent-cyan-400"
+                            />
+                            <span>Obrigatório</span>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettingsDraft((prev) => ({
+                                ...prev,
+                                registration: {
+                                  ...prev.registration,
+                                  customFields: (prev.registration.customFields || []).filter(
+                                    (item) => item.id !== cf.id
+                                  ),
+                                },
+                              }))
+                            }
+                            className="p-1 text-rose-400 hover:text-rose-200"
+                            title="Remover campo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Collected Leads Database Table */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
-                      Leads e Participantes Coletados ({registrations.length})
+                      Registos Gravados na Base de Dados ({registrations.length})
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Sincronizados na base de dados na nuvem para download e acompanhamento.
+                      Sincronizados em tempo real no Firestore (inclui campos personalizados e pontuação da partida).
                     </p>
                   </div>
 
@@ -2564,15 +3023,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg flex items-center gap-1.5 transition disabled:opacity-40"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Exportar CSV</span>
+                      <span>Exportar CSV Completo</span>
                     </button>
 
                     {onClearRegistrations && (
                       <button
                         onClick={() => {
-                          if (confirm('Deseja excluir todos os leads gravados?')) {
+                          if (confirm('Deseja excluir todos os leads gravados da base de dados?')) {
                             onClearRegistrations();
-                            showToast('Lista de participantes zerada.');
+                            showToast('Lista de participantes zerada na base de dados.');
                           }
                         }}
                         className="px-2.5 py-1.5 text-xs text-rose-300 bg-rose-950/70 border border-rose-800 rounded-lg hover:bg-rose-900"
@@ -2583,13 +3042,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
                 </div>
 
-                <div className="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/70">
+                <div className="border border-slate-800 rounded-xl overflow-x-auto bg-slate-950/70">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-900 text-slate-400 border-b border-slate-800 font-mono-code uppercase text-[10px]">
                       <tr>
-                        <th className="py-2.5 px-3">Nome</th>
-                        <th className="py-2.5 px-3">Contato</th>
-                        <th className="py-2.5 px-3">Empresa / Cargo</th>
+                        <th className="py-2.5 px-3">Participante</th>
+                        <th className="py-2.5 px-3">Contato &amp; Campos Capturados</th>
+                        <th className="py-2.5 px-3">Desempenho</th>
                         <th className="py-2.5 px-3 text-right">Data</th>
                         {onDeleteRegistration && <th className="py-2.5 px-3 text-center">Ação</th>}
                       </tr>
@@ -2603,19 +3062,50 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         </tr>
                       ) : (
                         registrations.map((r) => (
-                          <tr key={r.id} className="hover:bg-slate-900/50">
+                          <tr key={r.id} className="hover:bg-slate-900/50 align-top">
                             <td className="py-2 px-3 font-semibold text-white">
                               {r.playerName}
+                              {(r.company || r.cargo) && (
+                                <div className="text-[11px] font-normal text-slate-400">
+                                  {[r.company, r.cargo].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-slate-300 font-mono-code text-[11px]">
+                            <td className="py-2 px-3 text-slate-300 font-mono-code text-[11px] space-y-1">
                               {r.email && <div>{r.email}</div>}
                               {r.phone && <div className="text-slate-400">{r.phone}</div>}
+                              {r.customFields && Object.keys(r.customFields).length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {Object.entries(r.customFields).map(([k, v]) => {
+                                    const label =
+                                      r.customFieldLabels?.[k] ||
+                                      settingsDraft.registration.customFields?.find((f) => f.id === k)?.label ||
+                                      k;
+                                    const displayVal = typeof v === 'boolean' ? (v ? 'Sim' : 'Não') : String(v);
+                                    return (
+                                      <span
+                                        key={k}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-cyan-300"
+                                      >
+                                        <span className="text-slate-400">{label}:</span>
+                                        <span className="font-semibold text-white">{displayVal}</span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-slate-300">
-                              {r.company && <div>{r.company}</div>}
-                              {r.cargo && <div className="text-slate-400 text-[11px]">{r.cargo}</div>}
+                            <td className="py-2 px-3 text-[11px] font-mono-code">
+                              {r.gamesPlayed > 0 ? (
+                                <div>
+                                  <div className="text-emerald-400 font-bold">{r.bestScore.toLocaleString()} pts</div>
+                                  <div className="text-slate-400">{r.bestReactionMs}ms · {r.gamesPlayed} partida(s)</div>
+                                </div>
+                              ) : (
+                                <span className="text-slate-500">Aguardando jogo</span>
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-right text-slate-400 font-mono-code text-[11px]">
+                            <td className="py-2 px-3 text-right text-slate-400 font-mono-code text-[11px] whitespace-nowrap">
                               {new Date(r.createdAt).toLocaleDateString('pt-PT')}
                             </td>
                             {onDeleteRegistration && (
@@ -2623,7 +3113,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                                 <button
                                   onClick={() => {
                                     onDeleteRegistration(r.id);
-                                    showToast(`Participante ${r.playerName} removido.`);
+                                    showToast(`Participante ${r.playerName} removido da base de dados.`);
                                   }}
                                   className="p-1 text-rose-400 hover:text-rose-200"
                                   title="Remover"

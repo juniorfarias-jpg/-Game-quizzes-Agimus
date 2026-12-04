@@ -94,7 +94,10 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
   },
   registration: {
     enabled: true,
+    captureFrequency: 'once_per_session',
+    showName: true,
     requireName: true,
+    nameLabel: 'Nome Completo / Apelido no Jogo',
     showEmail: true,
     requireEmail: true,
     showPhone: true,
@@ -107,6 +110,7 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
     title: 'Inscrição no Quiosque Agimus',
     description: 'Preencha seus dados para entrar no placar oficial do evento e disputar prêmios.',
     consentText: 'Autorizo o contato da Agimus para envio de resultados e novidades do evento.',
+    customFields: [],
   },
 };
 
@@ -149,6 +153,9 @@ export function loadAdminSettings(): AppAdminSettings {
       registration: {
         ...DEFAULT_ADMIN_SETTINGS.registration,
         ...(parsed.registration || {}),
+        customFields: Array.isArray(parsed.registration?.customFields)
+          ? parsed.registration.customFields
+          : DEFAULT_ADMIN_SETTINGS.registration.customFields,
       },
     };
   } catch {

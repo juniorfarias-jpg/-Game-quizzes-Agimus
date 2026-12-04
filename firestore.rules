@@ -3,7 +3,33 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 64;
+      return id is string && id.size() > 0 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidRegistration(data) {
+      return data.playerName is string
+        && data.playerName.size() > 0
+        && data.playerName.size() <= 80
+        && isValidOptionalString(data, 'email', 160)
+        && isValidOptionalString(data, 'phone', 40)
+        && isValidOptionalString(data, 'company', 120)
+        && isValidOptionalString(data, 'cargo', 120)
+        && isValidOptionalString(data, 'country', 16)
+        && isValidOptionalString(data, 'createdAt', 64)
+        && isValidOptionalString(data, 'lastPlayedAt', 64)
+        && (!('consentGiven' in data) || data.consentGiven is bool)
+        && (!('gamesPlayed' in data) || data.gamesPlayed is number)
+        && (!('bestScore' in data) || data.bestScore is number)
+        && (!('bestReactionMs' in data) || data.bestReactionMs is number)
+        && (!('lastStageId' in data) || data.lastStageId is number)
+        && (!('lastScore' in data) || data.lastScore is number)
+        && (!('lastAccuracy' in data) || data.lastAccuracy is number)
+        && (!('customFields' in data) || data.customFields is map)
+        && (!('customFieldLabels' in data) || data.customFieldLabels is map);
     }
 
     match /settings/{settingId} {
@@ -13,10 +39,7 @@ service cloud.firestore {
 
     match /registrations/{registrationId} {
       allow read: if true;
-      allow create, update: if isValidId(registrationId)
-        && request.resource.data.playerName is string
-        && request.resource.data.playerName.size() > 0
-        && request.resource.data.playerName.size() <= 80;
+      allow create, update: if isValidId(registrationId) && isValidRegistration(request.resource.data);
       allow delete: if isValidId(registrationId);
     }
 

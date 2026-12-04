@@ -41,8 +41,9 @@ import {
   submitLeaderboardCloud, 
   deleteLeaderboardEntryCloud, 
   clearAllLeaderboardCloud, 
-  loadAllRegistrations, 
+  subscribeToCloudRegistrations,
   saveRegistration, 
+  updateRegistrationGameResult,
   deleteRegistration, 
   clearAllRegistrations 
 } from './services/firestoreSync';
@@ -95,6 +96,7 @@ export default function App() {
 
   // Registrations (Leads for Kiosk Mode)
   const [registrations, setRegistrations] = useState<PlayerRegistration[]>([]);
+  const [activeRegistrationId, setActiveRegistrationId] = useState<string | null>(null);
   const [showRegistrationModal, setShowRegistrationModal] = useState<boolean>(false);
   const [hasRegisteredThisSession, setHasRegisteredThisSession] = useState<boolean>(false);
   const [pendingPlayAfterRegistration, setPendingPlayAfterRegistration] = useState<boolean>(false);
@@ -147,13 +149,12 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // 3. Load Registrations from Firestore
+  // 3. Subscribe to Registrations from Firestore in Real-Time
   useEffect(() => {
-    loadAllRegistrations().then((list) => {
-      if (list && list.length > 0) {
-        setRegistrations(list);
-      }
+    const unsubscribe = subscribeToCloudRegistrations((list) => {
+      setRegistrations(list);
     });
+    return () => unsubscribe();
   }, []);
 
   // 4. Global Keyboard Listener for ALT + C Shortcut
@@ -235,6 +236,7 @@ export default function App() {
 
   // Registration Handlers
   const handleCompleteRegistration = async (newReg: PlayerRegistration) => {
+    setActiveRegistrationId(newReg.id);
     setHasRegisteredThisSession(true);
     setShowRegistrationModal(false);
     setPlayerStats((prev) => {
@@ -248,7 +250,7 @@ export default function App() {
       setAutoStartSignal((s) => s + 1);
     }
 
-    setRegistrations((prev) => [newReg, ...prev]);
+    setRegistrations((prev) => [newReg, ...prev.filter((r) => r.id !== newReg.id)]);
     await saveRegistration(newReg);
   };
 
@@ -309,11 +311,12 @@ export default function App() {
 
   // Restart current stage
   const handleRestartArena = () => {
+    setShowResultModal(false);
     if (adminSettings.registration.enabled && !hasRegisteredThisSession) {
+      setPendingPlayAfterRegistration(true);
       setShowRegistrationModal(true);
       return;
     }
-    setShowResultModal(false);
     setArenaKey((k) => k + 1);
   };
 
@@ -427,7 +430,28 @@ export default function App() {
       savePlayerStats(updatedStats);
       return updatedStats;
     });
-  }, []);
+
+    // Update captured player registration record in Firestore database with match results
+    if (activeRegistrationId) {
+      updateRegistrationGameResult(activeRegistrationId, {
+        score: stats.score,
+        bestMs: stats.bestMs,
+        accuracy: stats.accuracy,
+        levelId: stats.levelId,
+      }).then((updatedReg) => {
+        if (updatedReg) {
+          setRegistrations((prev) =>
+            prev.map((r) => (r.id === updatedReg.id ? updatedReg : r))
+          );
+        }
+      });
+    }
+
+    // In 'every_game' kiosk capture mode, prompt for the next visitor on the next play
+    if (adminSettings.registration.captureFrequency === 'every_game') {
+      setHasRegisteredThisSession(false);
+    }
+  }, [activeRegistrationId, adminSettings.registration.captureFrequency]);
 
   // Submit score to Leaderboard (Local and Cloud)
   const handleSubmitScore = async (playerName: string, country: string) => {

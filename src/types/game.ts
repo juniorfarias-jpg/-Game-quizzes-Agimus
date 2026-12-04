@@ -74,9 +74,24 @@ export interface CompanyLogoConfig {
   subTitle?: string;
 }
 
+export type CustomFieldType = 'text' | 'number' | 'email' | 'tel' | 'select' | 'checkbox' | 'date';
+
+export interface CustomRegistrationField {
+  id: string;
+  label: string;
+  type: CustomFieldType;
+  placeholder?: string;
+  options?: string[]; // options for 'select' type
+  enabled: boolean;
+  required: boolean;
+}
+
 export interface RegistrationFormConfig {
   enabled: boolean; // require registration before playing
+  captureFrequency?: 'once_per_session' | 'every_game';
+  showName?: boolean;
   requireName: boolean;
+  nameLabel?: string;
   showEmail: boolean;
   requireEmail: boolean;
   showPhone: boolean;
@@ -89,6 +104,7 @@ export interface RegistrationFormConfig {
   title: string;
   description: string;
   consentText: string;
+  customFields?: CustomRegistrationField[];
 }
 
 export interface PlayerRegistration {
@@ -103,6 +119,12 @@ export interface PlayerRegistration {
   gamesPlayed: number;
   bestScore: number;
   bestReactionMs: number;
+  lastPlayedAt?: string;
+  lastStageId?: number;
+  lastScore?: number;
+  lastAccuracy?: number;
+  customFields?: Record<string, string | number | boolean>;
+  customFieldLabels?: Record<string, string>;
 }
 
 export interface EndGameImageConfig {

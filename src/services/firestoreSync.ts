@@ -7,13 +7,11 @@ import {
   getDocs, 
   onSnapshot, 
   query, 
-  orderBy, 
   limit 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { AppAdminSettings, PlayerRegistration, LeaderboardEntry } from '../types/game';
 import { DEFAULT_ADMIN_SETTINGS, saveAdminSettings } from '../utils/adminStorage';
-import { INITIAL_LEADERBOARD } from '../utils/leaderboard';
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC_ID = 'global_config';
@@ -21,6 +19,88 @@ const REGISTRATIONS_COLLECTION = 'registrations';
 const LEADERBOARD_COLLECTION = 'leaderboard';
 
 const LOCAL_REGISTRATIONS_KEY = 'neuroreflex_local_registrations_v1';
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+  };
+}
+
+function logFirestoreError(error: unknown, operationType: OperationType, path: string | null): string {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: null,
+      email: null,
+    },
+  };
+  const serialized = JSON.stringify(errInfo);
+  console.error('Firestore Error: ', serialized);
+  return errInfo.error;
+}
+
+function sanitizeRegistrationForFirestore(reg: PlayerRegistration): PlayerRegistration {
+  const safeName = (reg.playerName || '').trim().slice(0, 80) || 'Participante';
+  const cleanCustomFields: Record<string, string | number | boolean> = {};
+  if (reg.customFields) {
+    for (const [k, v] of Object.entries(reg.customFields)) {
+      if (v !== undefined && v !== null) {
+        if (typeof v === 'string') {
+          cleanCustomFields[k.slice(0, 64)] = v.slice(0, 300);
+        } else if (typeof v === 'number' || typeof v === 'boolean') {
+          cleanCustomFields[k.slice(0, 64)] = v;
+        }
+      }
+    }
+  }
+
+  const cleanCustomLabels: Record<string, string> = {};
+  if (reg.customFieldLabels) {
+    for (const [k, v] of Object.entries(reg.customFieldLabels)) {
+      if (typeof v === 'string' && v.trim()) {
+        cleanCustomLabels[k.slice(0, 64)] = v.trim().slice(0, 80);
+      }
+    }
+  }
+
+  const sanitized: PlayerRegistration = {
+    id: reg.id.slice(0, 64),
+    playerName: safeName,
+    email: (reg.email || '').trim().slice(0, 160),
+    phone: (reg.phone || '').trim().slice(0, 40),
+    company: (reg.company || '').trim().slice(0, 120),
+    cargo: (reg.cargo || '').trim().slice(0, 120),
+    consentGiven: Boolean(reg.consentGiven),
+    createdAt: (reg.createdAt || new Date().toISOString()).slice(0, 64),
+    gamesPlayed: Number.isFinite(reg.gamesPlayed) ? reg.gamesPlayed : 0,
+    bestScore: Number.isFinite(reg.bestScore) ? reg.bestScore : 0,
+    bestReactionMs: Number.isFinite(reg.bestReactionMs) ? reg.bestReactionMs : 0,
+    customFields: cleanCustomFields,
+    customFieldLabels: cleanCustomLabels,
+  };
+
+  if (reg.lastPlayedAt) sanitized.lastPlayedAt = reg.lastPlayedAt.slice(0, 64);
+  if (typeof reg.lastStageId === 'number' && Number.isFinite(reg.lastStageId)) sanitized.lastStageId = reg.lastStageId;
+  if (typeof reg.lastScore === 'number' && Number.isFinite(reg.lastScore)) sanitized.lastScore = reg.lastScore;
+  if (typeof reg.lastAccuracy === 'number' && Number.isFinite(reg.lastAccuracy)) sanitized.lastAccuracy = reg.lastAccuracy;
+
+  return sanitized;
+}
 
 // -------------------------------------------------------------
 // SETTINGS SYNC (Real-time multi-device cloud synchronization)
@@ -70,6 +150,9 @@ export function subscribeToCloudSettings(
             registration: {
               ...DEFAULT_ADMIN_SETTINGS.registration,
               ...(cloudData.registration || {}),
+              customFields: Array.isArray(cloudData.registration?.customFields)
+                ? cloudData.registration.customFields
+                : DEFAULT_ADMIN_SETTINGS.registration.customFields,
             },
           };
           saveAdminSettings(merged);
@@ -80,17 +163,17 @@ export function subscribeToCloudSettings(
         }
       },
       (error) => {
-        console.warn('Firestore settings snapshot error, using local data:', error);
+        logFirestoreError(error, OperationType.GET, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
       }
     );
     return unsubscribe;
   } catch (err) {
-    console.warn('Could not subscribe to cloud settings:', err);
+    logFirestoreError(err, OperationType.GET, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
     return () => {};
   }
 }
 
-export async function saveAdminSettingsToCloud(settings: AppAdminSettings): Promise<void> {
+export async function saveAdminSettingsToCloud(settings: AppAdminSettings): Promise<{ synced: boolean; error?: string }> {
   saveAdminSettings(settings);
   try {
     const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
@@ -98,8 +181,10 @@ export async function saveAdminSettingsToCloud(settings: AppAdminSettings): Prom
       ...settings,
       updatedAt: new Date().toISOString(),
     });
+    return { synced: true };
   } catch (err) {
-    console.warn('Could not save settings to cloud (offline fallback active):', err);
+    const msg = logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
+    return { synced: false, error: msg };
   }
 }
 
@@ -122,21 +207,103 @@ export function saveLocalRegistrations(regs: PlayerRegistration[]): void {
   } catch {}
 }
 
-export async function saveRegistration(reg: PlayerRegistration): Promise<void> {
+export async function saveRegistration(reg: PlayerRegistration): Promise<{ synced: boolean; error?: string }> {
+  const sanitized = sanitizeRegistrationForFirestore(reg);
+
   // Always update local cache immediately
   const localList = getLocalRegistrations();
-  const existingIdx = localList.findIndex((r) => r.id === reg.id);
+  const existingIdx = localList.findIndex((r) => r.id === sanitized.id);
   const updatedLocal = existingIdx >= 0 
-    ? localList.map((r, i) => (i === existingIdx ? reg : r)) 
-    : [reg, ...localList];
+    ? localList.map((r, i) => (i === existingIdx ? sanitized : r)) 
+    : [sanitized, ...localList];
   saveLocalRegistrations(updatedLocal);
 
   // Sync to Firestore cloud
+  const path = `${REGISTRATIONS_COLLECTION}/${sanitized.id}`;
   try {
-    const docRef = doc(db, REGISTRATIONS_COLLECTION, reg.id);
-    await setDoc(docRef, reg);
+    const docRef = doc(db, REGISTRATIONS_COLLECTION, sanitized.id);
+    await setDoc(docRef, sanitized);
+    return { synced: true };
   } catch (err) {
-    console.warn('Could not sync registration to Firestore (saved locally):', err);
+    const msg = logFirestoreError(err, OperationType.WRITE, path);
+    return { synced: false, error: msg };
+  }
+}
+
+export async function updateRegistrationGameResult(
+  registrationId: string,
+  stats: {
+    score: number;
+    bestMs: number;
+    accuracy: number;
+    levelId: number;
+  }
+): Promise<PlayerRegistration | null> {
+  if (!registrationId) return null;
+  const nowIso = new Date().toISOString();
+
+  // Check local cache first
+  const localList = getLocalRegistrations();
+  let target = localList.find((r) => r.id === registrationId) || null;
+
+  // Fallback to Firestore getDoc if not in local cache
+  if (!target) {
+    try {
+      const snap = await getDoc(doc(db, REGISTRATIONS_COLLECTION, registrationId));
+      if (snap.exists()) {
+        target = snap.data() as PlayerRegistration;
+      }
+    } catch (err) {
+      logFirestoreError(err, OperationType.GET, `${REGISTRATIONS_COLLECTION}/${registrationId}`);
+    }
+  }
+
+  if (!target) return null;
+
+  const updated: PlayerRegistration = {
+    ...target,
+    gamesPlayed: (target.gamesPlayed || 0) + 1,
+    bestScore: Math.max(target.bestScore || 0, stats.score),
+    bestReactionMs:
+      target.bestReactionMs && target.bestReactionMs > 0 && stats.bestMs > 0
+        ? Math.min(target.bestReactionMs, stats.bestMs)
+        : stats.bestMs > 0
+        ? stats.bestMs
+        : target.bestReactionMs || 0,
+    lastPlayedAt: nowIso,
+    lastStageId: stats.levelId,
+    lastScore: stats.score,
+    lastAccuracy: stats.accuracy,
+  };
+
+  await saveRegistration(updated);
+  return updated;
+}
+
+export function subscribeToCloudRegistrations(
+  onUpdate: (registrations: PlayerRegistration[]) => void
+): () => void {
+  try {
+    const collRef = collection(db, REGISTRATIONS_COLLECTION);
+    const q = query(collRef, limit(500));
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const items: PlayerRegistration[] = [];
+        snapshot.forEach((d) => items.push({ ...(d.data() as PlayerRegistration), id: d.id }));
+        items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        saveLocalRegistrations(items);
+        onUpdate(items);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, REGISTRATIONS_COLLECTION);
+      }
+    );
+    return unsubscribe;
+  } catch (err) {
+    logFirestoreError(err, OperationType.LIST, REGISTRATIONS_COLLECTION);
+    return () => {};
   }
 }
 
@@ -144,15 +311,13 @@ export async function loadAllRegistrations(): Promise<PlayerRegistration[]> {
   try {
     const collRef = collection(db, REGISTRATIONS_COLLECTION);
     const snap = await getDocs(collRef);
-    if (!snap.empty) {
-      const items: PlayerRegistration[] = [];
-      snap.forEach((d) => items.push(d.data() as PlayerRegistration));
-      items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      saveLocalRegistrations(items);
-      return items;
-    }
+    const items: PlayerRegistration[] = [];
+    snap.forEach((d) => items.push({ ...(d.data() as PlayerRegistration), id: d.id }));
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    saveLocalRegistrations(items);
+    return items;
   } catch (err) {
-    console.warn('Could not fetch registrations from Firestore, using local:', err);
+    logFirestoreError(err, OperationType.LIST, REGISTRATIONS_COLLECTION);
   }
   return getLocalRegistrations();
 }
@@ -162,7 +327,9 @@ export async function deleteRegistration(id: string): Promise<void> {
   saveLocalRegistrations(localList);
   try {
     await deleteDoc(doc(db, REGISTRATIONS_COLLECTION, id));
-  } catch {}
+  } catch (err) {
+    logFirestoreError(err, OperationType.DELETE, `${REGISTRATIONS_COLLECTION}/${id}`);
+  }
 }
 
 export async function clearAllRegistrations(): Promise<void> {
@@ -172,7 +339,9 @@ export async function clearAllRegistrations(): Promise<void> {
     const snap = await getDocs(collRef);
     const promises = snap.docs.map((d) => deleteDoc(d.ref));
     await Promise.all(promises);
-  } catch {}
+  } catch (err) {
+    logFirestoreError(err, OperationType.DELETE, REGISTRATIONS_COLLECTION);
+  }
 }
 
 // -------------------------------------------------------------
@@ -202,11 +371,12 @@ export function subscribeToCloudLeaderboard(
         }
       },
       (error) => {
-        console.warn('Leaderboard cloud subscription error, using local fallback:', error);
+        logFirestoreError(error, OperationType.LIST, LEADERBOARD_COLLECTION);
       }
     );
     return unsubscribe;
-  } catch {
+  } catch (err) {
+    logFirestoreError(err, OperationType.LIST, LEADERBOARD_COLLECTION);
     return () => {};
   }
 }
@@ -216,14 +386,16 @@ export async function submitLeaderboardCloud(entry: LeaderboardEntry): Promise<v
     const docRef = doc(db, LEADERBOARD_COLLECTION, entry.id);
     await setDoc(docRef, entry);
   } catch (err) {
-    console.warn('Could not save score to cloud:', err);
+    logFirestoreError(err, OperationType.WRITE, `${LEADERBOARD_COLLECTION}/${entry.id}`);
   }
 }
 
 export async function deleteLeaderboardEntryCloud(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, LEADERBOARD_COLLECTION, id));
-  } catch {}
+  } catch (err) {
+    logFirestoreError(err, OperationType.DELETE, `${LEADERBOARD_COLLECTION}/${id}`);
+  }
 }
 
 export async function clearAllLeaderboardCloud(): Promise<void> {
@@ -232,5 +404,7 @@ export async function clearAllLeaderboardCloud(): Promise<void> {
     const snap = await getDocs(collRef);
     const promises = snap.docs.map((d) => deleteDoc(d.ref));
     await Promise.all(promises);
-  } catch {}
+  } catch (err) {
+    logFirestoreError(err, OperationType.DELETE, LEADERBOARD_COLLECTION);
+  }
 }
