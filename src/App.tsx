@@ -246,9 +246,12 @@ export default function App() {
 
   const handleSaveAdminSettings = async (
     newSettings: AppAdminSettings
-  ): Promise<{ synced: boolean; error?: string }> => {
+  ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> => {
     setAdminSettings(newSettings);
     const res = await saveAdminSettingsToCloud(newSettings);
+    if (res.settings) {
+      setAdminSettings(res.settings);
+    }
     setArenaKey((k) => k + 1);
     return res;
   };

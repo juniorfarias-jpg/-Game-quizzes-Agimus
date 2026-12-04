@@ -84,7 +84,9 @@ interface AdminDashboardModalProps {
   onLogout: () => void;
   currentSession: AuthenticatedStaffSession | null;
   adminSettings: AppAdminSettings;
-  onSaveAdminSettings: (settings: AppAdminSettings) => Promise<{ synced: boolean; error?: string }> | void;
+  onSaveAdminSettings: (
+    settings: AppAdminSettings
+  ) => Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> | void;
   leaderboardEntries: LeaderboardEntry[];
   onDeleteLeaderboardEntry: (id: string) => void;
   onClearLeaderboard: () => void;
@@ -215,7 +217,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await compressImageToDataUrl(file, 800, 0.78);
+      const dataUrl = await compressImageToDataUrl(file, 720, 0.76, 55_000);
       setSettingsDraft((prev) => ({
         ...prev,
         uiCustomization: {
@@ -225,7 +227,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           watermarkUrl: dataUrl,
         },
       }));
-      showToast('Imagem de marca d\'água carregada!');
+      showToast('Imagem de marca d\'água carregada e comprimida!');
     } catch {
       showToast('Erro ao processar imagem da marca d\'água.', 'error');
     }
@@ -239,7 +241,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       return;
     }
     try {
-      const dataUrl = await compressImageToDataUrl(file, 1280, 0.76);
+      const dataUrl = await compressImageToDataUrl(file, 1080, 0.74, 80_000);
       setSettingsDraft((prev) => ({
         ...prev,
         branding: {
@@ -248,7 +250,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           backgroundImageUrl: dataUrl,
         },
       }));
-      showToast('Imagem de fundo do aplicativo carregada!');
+      showToast('Imagem de fundo do aplicativo carregada e comprimida!');
     } catch {
       showToast('Erro ao processar imagem de fundo.', 'error');
     }
@@ -351,6 +353,9 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   const handleSaveAll = async () => {
     const res = await onSaveAdminSettings(settingsDraft);
+    if (res?.settings) {
+      setSettingsDraft(res.settings);
+    }
     if (res && !res.synced) {
       showToast(
         `Salvo localmente, mas não gravou na nuvem: ${res.error || 'erro de conexão'}`,
@@ -561,7 +566,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     if (!file) return;
 
     try {
-      const result = await compressImageToDataUrl(file, 512, 0.8);
+      const result = await compressImageToDataUrl(file, 360, 0.78, 40_000);
       setSettingsDraft((prev) => ({
         ...prev,
         customTargetImage: {
@@ -571,7 +576,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           imageName: file.name,
         },
       }));
-      showToast('Imagem carregada pelo administrador!');
+      showToast('Imagem carregada e comprimida pelo administrador!');
     } catch {
       showToast('Erro ao carregar imagem do alvo.', 'error');
     }
@@ -603,7 +608,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     if (!file) return;
 
     try {
-      const result = await compressImageToDataUrl(file, 640, 0.85);
+      const result = await compressImageToDataUrl(file, 520, 0.82, 50_000);
       setSettingsDraft((prev) => ({
         ...prev,
         logo: {
@@ -616,7 +621,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           watermarkUseCompanyLogo: false,
         },
       }));
-      showToast('Logotipo do cabeçalho carregado!');
+      showToast('Logotipo do cabeçalho carregado e comprimido!');
     } catch {
       showToast('Erro ao carregar logotipo.', 'error');
     }
@@ -656,7 +661,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
 
     try {
-      const result = await compressImageToDataUrl(file, 960, 0.8);
+      const result = await compressImageToDataUrl(file, 840, 0.76, 70_000);
       setSettingsDraft((prev) => ({
         ...prev,
         endGameImage: {
@@ -666,7 +671,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           imageName: file.name,
         },
       }));
-      showToast('Imagem de fim de jogo carregada!');
+      showToast('Imagem de fim de jogo carregada e comprimida!');
     } catch {
       showToast('Erro ao carregar imagem de fim de jogo.', 'error');
     }
@@ -4217,7 +4222,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                             onChange={(e) => {
                               const file = e.target.files?.[0];
                               if (!file) return;
-                              compressImageToDataUrl(file, 1280, 0.78)
+                              compressImageToDataUrl(file, 1080, 0.74, 80_000)
                                 .then((result) => {
                                   setSettingsDraft((prev) => ({
                                     ...prev,
@@ -4227,7 +4232,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                                       customBackgroundUrl: result,
                                     },
                                   }));
-                                  showToast('Foto personalizada da sala aplicada!');
+                                  showToast('Foto personalizada da sala carregada e comprimida!');
                                 })
                                 .catch(() => {
                                   showToast('Erro ao processar foto da sala.', 'error');

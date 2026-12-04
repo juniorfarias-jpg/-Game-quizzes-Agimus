@@ -12,6 +12,7 @@ import {
 import { db } from '../lib/firebase';
 import { AppAdminSettings, PlayerRegistration, LeaderboardEntry, StaffUser } from '../types/game';
 import { DEFAULT_ADMIN_SETTINGS, saveAdminSettings } from '../utils/adminStorage';
+import { optimizeAdminSettingsForCloud } from '../utils/localMediaStorage';
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC_ID = 'global_config';
@@ -232,8 +233,25 @@ export function subscribeToCloudSettings(
   }
 }
 
-export async function saveAdminSettingsToCloud(settings: AppAdminSettings): Promise<{ synced: boolean; error?: string }> {
-  const cleanedSettings = stripUndefinedDeep(settings);
+export async function saveAdminSettingsToCloud(
+  settings: AppAdminSettings
+): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> {
+  let cleanedSettings = stripUndefinedDeep(settings);
+
+  // Automatically compress embedded raster DataURLs in browser so accumulated images fit comfortably under Firestore's 1MB cap
+  if (typeof document !== 'undefined') {
+    const initialBytes = getUtf8ByteSize(cleanedSettings);
+    if (initialBytes > 320_000) {
+      try {
+        cleanedSettings = stripUndefinedDeep(
+          await optimizeAdminSettingsForCloud(cleanedSettings, 880_000)
+        );
+      } catch {
+        // Keep original cleanedSettings if canvas compression unavailable
+      }
+    }
+  }
+
   saveAdminSettings(cleanedSettings);
 
   const payload = stripUndefinedDeep({
@@ -246,16 +264,16 @@ export async function saveAdminSettingsToCloud(settings: AppAdminSettings): Prom
     const sizeKb = Math.round(payloadBytes / 1024);
     const errMsg = `Tamanho das configurações (${sizeKb} KB) excede o limite de 1 MB da nuvem. Use imagens menores ou links (URL).`;
     console.warn(errMsg);
-    return { synced: false, error: errMsg };
+    return { synced: false, error: errMsg, settings: cleanedSettings };
   }
 
   try {
     const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
     await setDoc(docRef, payload);
-    return { synced: true };
+    return { synced: true, settings: cleanedSettings };
   } catch (err) {
     const msg = logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
-    return { synced: false, error: msg };
+    return { synced: false, error: msg, settings: cleanedSettings };
   }
 }
 

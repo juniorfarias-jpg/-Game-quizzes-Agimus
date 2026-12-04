@@ -3,6 +3,7 @@ import { IdleSlideItem, IdleSlideMediaType, IdleSlideshowConfig } from '../types
 import {
   compressImageToDataUrl,
   deleteLocalMediaBlob,
+  estimateDataUrlKb,
   getLocalMediaBlob,
   saveLocalMediaBlob,
 } from '../utils/localMediaStorage';
@@ -161,7 +162,7 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           });
           videoCount++;
         } else if (isImageFile(file)) {
-          const dataUrl = await compressImageToDataUrl(file);
+          const dataUrl = await compressImageToDataUrl(file, 920, 0.74, 55_000);
           added.push({
             id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${i}`,
             type: 'image',
@@ -184,7 +185,12 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
         setNewTitle('');
         setNewSubtitle('');
         const parts: string[] = [];
-        if (imageCount > 0) parts.push(`${imageCount} imagem(ns)`);
+        if (imageCount > 0) {
+          const addedImgKb = added
+            .filter((s) => s.type === 'image')
+            .reduce((sum, s) => sum + estimateDataUrlKb(s.url), 0);
+          parts.push(`${imageCount} imagem(ns) comprimida(s) (${addedImgKb} KB)`);
+        }
         if (videoCount > 0) parts.push(`${videoCount} vídeo(s)`);
         onNotify?.(`${parts.join(' e ')} carregado(s) do computador para o slide!`);
       } else {
@@ -227,14 +233,14 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
         if (existingSlide.localMediaId) {
           await deleteLocalMediaBlob(existingSlide.localMediaId);
         }
-        const dataUrl = await compressImageToDataUrl(file);
+        const dataUrl = await compressImageToDataUrl(file, 920, 0.74, 55_000);
         handleUpdateSlide(targetId, {
           type: 'image',
           url: dataUrl,
           localMediaId: undefined,
           durationSec: existingSlide.durationSec || config.defaultSlideDurationSec || 6,
         });
-        onNotify?.(`Imagem "${file.name}" carregada do computador!`);
+        onNotify?.(`Imagem "${file.name}" carregada e comprimida (${estimateDataUrlKb(dataUrl)} KB)!`);
       } else {
         onNotify?.('Formato inválido. Escolha uma imagem ou vídeo.');
       }
@@ -719,7 +725,7 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                       {slide.localMediaId
                         ? 'Vídeo do Computador (Salvo no Dispositivo)'
                         : slide.url.startsWith('data:')
-                        ? 'Imagem do Computador'
+                        ? `Imagem Comprimida (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url}
                     </span>
                   </div>
