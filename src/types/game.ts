@@ -144,7 +144,25 @@ export interface EndGameImageConfig {
   imageName?: string;
   headline?: string; // e.g. 'Parabéns pelo Desafio!'
   subheadline?: string; // e.g. 'Obrigado por participar! Veja a sua pontuação e tempo de reação.'
-  ctaText?: string; // e.g. 'Jogar Novamente'
+  ctaText?: string; // e.g. 'Voltar à Tela Inicial'
+  // Orange section: Stage Header, Stars, Classification & Performance Message
+  showPerformanceHeader?: boolean;
+  showStageTitle?: boolean;
+  customStageTitle?: string;
+  showStars?: boolean;
+  showClassification?: boolean;
+  performanceLabel?: string;
+  classificationPrefix?: string;
+  showPerformanceMessage?: boolean;
+  customPerformanceMessage?: string;
+  // Blue section: Unlocked Prizes Box
+  showPrizesSection?: boolean;
+  prizesSectionTitle?: string;
+  customPrizeIcon?: string;
+  customPrizeTitle?: string;
+  customPrizeDescription?: string;
+  alwaysShowCustomPrize?: boolean;
+  showEquipRewardButton?: boolean;
 }
 
 export type AppScreenOrientationMode = 'vertical' | 'horizontal';

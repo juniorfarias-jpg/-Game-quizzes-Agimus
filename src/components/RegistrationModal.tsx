@@ -78,6 +78,11 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   // Reset form values whenever the modal opens cleanly for a new capture
   useEffect(() => {
     if (isOpen) {
+      setPlayerName('');
+      setEmail('');
+      setPhone('');
+      setCompany('');
+      setCargo('');
       setErrorMsg('');
       setConsentGiven(config.defaultConsentChecked !== false);
       const defaults: Record<string, string | boolean> = {};
@@ -494,7 +499,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         <div className="flex-1 p-5 overflow-y-auto space-y-4">
           {/* TAB 1: FORMULÁRIO DE INSCRIÇÃO DO JOGADOR */}
           {activeTab === 'form' && (
-            <form onSubmit={handleFormSubmit} className="space-y-4">
+            <form onSubmit={handleFormSubmit} autoComplete="off" className="space-y-4">
               {config.showTitleAndDescription !== false &&
                 (Boolean(config.title?.trim()) || Boolean(config.description?.trim())) && (
                   <div className="mb-2">

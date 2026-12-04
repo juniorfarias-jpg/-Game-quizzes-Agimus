@@ -353,10 +353,17 @@ export default function App() {
     setSoundEnabled(!soundEnabled);
   };
 
+  const isEveryGameCapture =
+    (adminSettings.registration.captureFrequency ?? 'every_game') === 'every_game';
+
   // Restart current stage (used by Admin HUD quick restart)
   const handleRestartArena = () => {
     setShowResultModal(false);
-    if (adminSettings.registration.enabled && !hasRegisteredThisSession) {
+    if (adminSettings.registration.enabled && (isEveryGameCapture || !hasRegisteredThisSession)) {
+      if (isEveryGameCapture) {
+        setHasRegisteredThisSession(false);
+        setActiveRegistrationId(null);
+      }
       setPendingPlayAfterRegistration(true);
       setShowRegistrationModal(true);
       return;
@@ -369,13 +376,23 @@ export default function App() {
     setShowResultModal(false);
     setShowRegistrationModal(false);
     setPendingPlayAfterRegistration(false);
+    if (adminSettings.registration.enabled && isEveryGameCapture) {
+      setHasRegisteredThisSession(false);
+      setActiveRegistrationId(null);
+    }
     setActiveTab('arena');
     setArenaKey((k) => k + 1);
-  }, []);
+  }, [adminSettings.registration.enabled, isEveryGameCapture]);
 
   // Select level from Levels tab
   const handleSelectLevel = (levelId: number) => {
-    if (adminSettings.registration.enabled && !hasRegisteredThisSession) {
+    if (adminSettings.registration.enabled && (isEveryGameCapture || !hasRegisteredThisSession)) {
+      if (isEveryGameCapture) {
+        setHasRegisteredThisSession(false);
+        setActiveRegistrationId(null);
+      }
+      setCurrentLevelId(levelId);
+      setPendingPlayAfterRegistration(true);
       setShowRegistrationModal(true);
       return;
     }
@@ -535,10 +552,10 @@ export default function App() {
     submitLeaderboardCloud(autoEntry).catch(() => {});
 
     // In 'every_game' kiosk capture mode, prompt for the next visitor on the next play
-    if (adminSettings.registration.captureFrequency === 'every_game') {
+    if (isEveryGameCapture) {
       setHasRegisteredThisSession(false);
     }
-  }, [activeRegistrationId, registrations, playerStats.playerName, playerStats.country, playerStats.avatar, adminSettings.registration.captureFrequency]);
+  }, [activeRegistrationId, registrations, playerStats.playerName, playerStats.country, playerStats.avatar, isEveryGameCapture]);
 
   // Equip crosshair
   const handleEquipCrosshair = (crosshair: CrosshairType) => {
@@ -563,6 +580,17 @@ export default function App() {
     setShowResultModal(false);
     if (hasNextLevel) {
       setCurrentLevelId(effectiveLevels[currentLevelIndex + 1].id);
+    }
+    if (adminSettings.registration.enabled && (isEveryGameCapture || !hasRegisteredThisSession)) {
+      if (isEveryGameCapture) {
+        setHasRegisteredThisSession(false);
+        setActiveRegistrationId(null);
+      }
+      setActiveTab('arena');
+      setArenaKey((k) => k + 1);
+      setPendingPlayAfterRegistration(true);
+      setShowRegistrationModal(true);
+      return;
     }
     setArenaKey((k) => k + 1);
   };
@@ -668,6 +696,10 @@ export default function App() {
       setShowRegistrationModal(false);
       setShowCertificateModal(false);
       setPendingPlayAfterRegistration(false);
+      if (isEveryGameCapture) {
+        setHasRegisteredThisSession(false);
+        setActiveRegistrationId(null);
+      }
       setActiveTab('arena');
       setArenaKey((k) => k + 1);
       setIsSlideshowOpen(true);

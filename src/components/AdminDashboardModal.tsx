@@ -2790,7 +2790,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         }))
                       }
                       className={`p-3 rounded-xl border text-left transition ${
-                        (settingsDraft.registration.captureFrequency || 'once_per_session') === 'once_per_session'
+                        settingsDraft.registration.captureFrequency === 'once_per_session'
                           ? 'bg-cyan-950/40 border-cyan-400'
                           : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
                       }`}
@@ -2810,7 +2810,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         }))
                       }
                       className={`p-3 rounded-xl border text-left transition ${
-                        settingsDraft.registration.captureFrequency === 'every_game'
+                        (settingsDraft.registration.captureFrequency || 'every_game') === 'every_game'
                           ? 'bg-cyan-950/40 border-cyan-400'
                           : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
                       }`}
@@ -4578,27 +4578,99 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     </div>
                   )}
 
+                  {/* Orange Header Preview (Desempenho & Estrelas) */}
+                  {settingsDraft.endGameImage.showPerformanceHeader !== false && (
+                    <div className="w-full py-2 px-3 rounded-lg bg-slate-900/60 border border-slate-800/80 space-y-1">
+                      {settingsDraft.endGameImage.showStageTitle !== false && (
+                        <div className="text-[10px] font-mono-code tracking-widest text-slate-400 uppercase">
+                          {settingsDraft.endGameImage.customStageTitle?.trim() || 'FASE 1: AQUECIMENTO SINÁPTICO'}
+                        </div>
+                      )}
+                      {settingsDraft.endGameImage.showStars !== false && (
+                        <div className="flex items-center justify-center gap-1 text-amber-400 text-xs">
+                          <span>★</span>
+                          <span>★</span>
+                          <span className="text-slate-600">☆</span>
+                        </div>
+                      )}
+                      {settingsDraft.endGameImage.showClassification !== false && (
+                        <div className="text-sm font-display font-black text-amber-400">
+                          <span className="text-[10px] text-slate-400 font-semibold mr-1.5 uppercase">
+                            {settingsDraft.endGameImage.performanceLabel !== undefined
+                              ? settingsDraft.endGameImage.performanceLabel
+                              : 'DESEMPENHO:'}
+                          </span>
+                          {settingsDraft.endGameImage.classificationPrefix !== undefined
+                            ? `${settingsDraft.endGameImage.classificationPrefix} B`
+                            : 'Classificação B'}
+                        </div>
+                      )}
+                      {settingsDraft.endGameImage.showPerformanceMessage !== false && (
+                        <div className="text-[11px] text-slate-400">
+                          {settingsDraft.endGameImage.customPerformanceMessage?.trim() ||
+                            'Bom tempo de resposta, com grande consistência de mira.'}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Headline */}
-                  <div className="text-base font-display font-black text-white">
-                    {settingsDraft.endGameImage.headline || 'Parabéns pelo Desafio!'}
-                  </div>
+                  {settingsDraft.endGameImage.headline && (
+                    <div className="text-base font-display font-black text-white">
+                      {settingsDraft.endGameImage.headline}
+                    </div>
+                  )}
 
                   {/* Subheadline */}
-                  <div className="text-xs text-slate-400 max-w-xs">
-                    {settingsDraft.endGameImage.subheadline || 'Obrigado por participar! Veja a sua pontuação e tempo de reação abaixo.'}
-                  </div>
+                  {settingsDraft.endGameImage.subheadline && (
+                    <div className="text-xs text-slate-400 max-w-xs">
+                      {settingsDraft.endGameImage.subheadline}
+                    </div>
+                  )}
 
-                  {/* Dummy Stats Preview */}
-                  <div className="grid grid-cols-2 gap-2 w-full pt-1">
+                  {/* Dummy Stats Preview (with Bombas Acertadas) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full pt-1">
                     <div className="p-2 bg-slate-950/70 border border-slate-800 rounded-lg text-center">
                       <div className="text-[9px] uppercase font-mono-code text-slate-400">Tempo Médio</div>
-                      <div className="text-sm font-bold text-cyan-400 font-mono-code">218ms</div>
+                      <div className="text-xs font-bold text-cyan-400 font-mono-code">218ms</div>
+                    </div>
+                    <div className="p-2 bg-slate-950/70 border border-slate-800 rounded-lg text-center">
+                      <div className="text-[9px] uppercase font-mono-code text-slate-400">Melhor Acerto</div>
+                      <div className="text-xs font-bold text-amber-400 font-mono-code">164ms</div>
+                    </div>
+                    <div className="p-2 bg-slate-950/70 border border-slate-800 rounded-lg text-center">
+                      <div className="text-[9px] uppercase font-mono-code text-slate-400">Bombas Acertadas</div>
+                      <div className="text-xs font-bold text-rose-400 font-mono-code">1</div>
                     </div>
                     <div className="p-2 bg-slate-950/70 border border-slate-800 rounded-lg text-center">
                       <div className="text-[9px] uppercase font-mono-code text-slate-400">Pontuação</div>
-                      <div className="text-sm font-bold text-amber-400 font-display">24.500</div>
+                      <div className="text-xs font-bold text-purple-400 font-display">24.500</div>
                     </div>
                   </div>
+
+                  {/* Blue Prizes Box Preview */}
+                  {settingsDraft.endGameImage.showPrizesSection !== false && (
+                    <div className="w-full p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-left space-y-1">
+                      <div className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                        {settingsDraft.endGameImage.prizesSectionTitle?.trim() ||
+                          'PRÊMIOS DESBLOQUEADOS POR DESEMPENHO!'}
+                      </div>
+                      <div className="flex items-center gap-2 p-2 rounded bg-slate-900/90 border border-slate-800">
+                        <span className="text-lg">
+                          {settingsDraft.endGameImage.customPrizeIcon?.trim() || '⚡'}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-white truncate">
+                            {settingsDraft.endGameImage.customPrizeTitle?.trim() || 'Distintivo Faísca Neural'}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {settingsDraft.endGameImage.customPrizeDescription?.trim() ||
+                              'Certificado de ativação dos reflexos em combate visual.'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Dummy CTA button */}
                   <button 
@@ -4734,6 +4806,328 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
                   />
                 </div>
+              </div>
+
+              {/* Orange Section Config: Performance Header, Stars & Classification */}
+              <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white uppercase tracking-wider font-display">
+                      Cabeçalho de Desempenho, Estrelas &amp; Classificação
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Configure o bloco superior da tela de resultado (nome da fase, estrelas, classificação e mensagem).
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.endGameImage.showPerformanceHeader !== false}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        endGameImage: {
+                          ...prev.endGameImage,
+                          showPerformanceHeader: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="w-5 h-5 accent-cyan-500 cursor-pointer shrink-0"
+                  />
+                </div>
+
+                {settingsDraft.endGameImage.showPerformanceHeader !== false && (
+                  <div className="space-y-3 pt-2 border-t border-slate-800">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                      <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer">
+                        <span className="text-slate-200 font-semibold">Nome da Fase</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showStageTitle !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, showStageTitle: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4 accent-cyan-500"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer">
+                        <span className="text-slate-200 font-semibold">Estrelas (★)</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showStars !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, showStars: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4 accent-cyan-500"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer">
+                        <span className="text-slate-200 font-semibold">Classificação</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showClassification !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, showClassification: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4 accent-cyan-500"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer">
+                        <span className="text-slate-200 font-semibold">Frase de Feedback</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showPerformanceMessage !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, showPerformanceMessage: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4 accent-cyan-500"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Título Superior (Fase / Evento):
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.endGameImage.customStageTitle ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, customStageTitle: e.target.value },
+                            }))
+                          }
+                          placeholder="Vazio = nome automático da fase"
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Rótulo de Desempenho:
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.endGameImage.performanceLabel ?? 'DESEMPENHO:'}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, performanceLabel: e.target.value },
+                            }))
+                          }
+                          placeholder="Ex: DESEMPENHO:"
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Prefixo da Classificação:
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.endGameImage.classificationPrefix ?? 'Classificação'}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, classificationPrefix: e.target.value },
+                            }))
+                          }
+                          placeholder="Ex: Classificação (ou deixe vazio)"
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Mensagem Personalizada de Desempenho (Opcional):
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.endGameImage.customPerformanceMessage ?? ''}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: { ...prev.endGameImage, customPerformanceMessage: e.target.value },
+                          }))
+                        }
+                        placeholder="Deixe vazio para usar a frase automática da classificação (ou escreva sua mensagem)"
+                        className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Blue Section Config: Unlocked Prizes Box */}
+              <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white uppercase tracking-wider font-display">
+                      Caixa de Prêmios Desbloqueados por Desempenho
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Personalize o título, ícone, nome e descrição do prêmio exibido no rodapé dos resultados (ou oculte esta caixa).
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.endGameImage.showPrizesSection !== false}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        endGameImage: {
+                          ...prev.endGameImage,
+                          showPrizesSection: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="w-5 h-5 accent-amber-500 cursor-pointer shrink-0"
+                  />
+                </div>
+
+                {settingsDraft.endGameImage.showPrizesSection !== false && (
+                  <div className="space-y-3 pt-2 border-t border-slate-800">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="md:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Título da Caixa de Prêmios:
+                        </label>
+                        <input
+                          type="text"
+                          value={
+                            settingsDraft.endGameImage.prizesSectionTitle ??
+                            'PRÊMIOS DESBLOQUEADOS POR DESEMPENHO!'
+                          }
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, prizesSectionTitle: e.target.value },
+                            }))
+                          }
+                          placeholder="Ex: PRÊMIOS DESBLOQUEADOS POR DESEMPENHO!"
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Ícone / Emoji do Prêmio:
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.endGameImage.customPrizeIcon ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, customPrizeIcon: e.target.value },
+                            }))
+                          }
+                          placeholder="Ex: 🎁 🏆 ⚡ (opcional)"
+                          maxLength={8}
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nome / Título Personalizado do Prêmio:
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.endGameImage.customPrizeTitle ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, customPrizeTitle: e.target.value },
+                            }))
+                          }
+                          placeholder="Vazio = usa prêmio padrão da fase"
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Descrição / Instrução de Retirada:
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsDraft.endGameImage.customPrizeDescription ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: { ...prev.endGameImage, customPrizeDescription: e.target.value },
+                            }))
+                          }
+                          placeholder="Ex: Apresente esta tela no stand para retirar seu brinde!"
+                          className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer">
+                        <span className="text-slate-200 font-semibold">
+                          Mostrar Prêmio Personalizado em Todas as Notas (incl. F)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settingsDraft.endGameImage.alwaysShowCustomPrize)}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: {
+                                ...prev.endGameImage,
+                                alwaysShowCustomPrize: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-amber-500"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer">
+                        <span className="text-slate-200 font-semibold">
+                          Exibir Botão "Equipar" nos Prêmios
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showEquipRewardButton !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: {
+                                ...prev.endGameImage,
+                                showEquipRewardButton: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-amber-500"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
