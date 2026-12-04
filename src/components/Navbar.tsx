@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Crosshair, Trophy, Globe, Play, Volume2, VolumeX, Star, Zap, ShieldCheck, UserPlus } from 'lucide-react';
-import { PlayerStats, CompanyLogoConfig, BrandingColorsConfig, AppCustomizationConfig, AppScreenOrientationMode } from '../types/game';
+import { PlayerStats, CompanyLogoConfig, BrandingColorsConfig, AppCustomizationConfig, AppScreenOrientationMode, StaffRole } from '../types/game';
 import { PWAInstallButton } from './PWAInstallButton';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -10,6 +10,7 @@ interface NavbarProps {
   stats: PlayerStats;
   soundEnabled: boolean;
   isAdminLoggedIn: boolean;
+  staffRole?: StaffRole | null;
   onOpenAdmin: () => void;
   onToggleSound: () => void;
   onOpenCertificate: () => void;
@@ -27,6 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   stats,
   soundEnabled,
   isAdminLoggedIn,
+  staffRole = null,
   onOpenAdmin,
   onToggleSound,
   onOpenCertificate,
@@ -37,6 +39,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   mobileAdminGestureEnabled = true,
   screenOrientation = 'vertical',
 }) => {
+  const isFullAdmin = isAdminLoggedIn && staffRole !== 'collaborator';
+  const isCollaborator = isAdminLoggedIn && staffRole === 'collaborator';
   const { isInstallable, isInstalled, isIOS } = usePWAInstall();
   const canShowInstallButton = !isInstalled && (isInstallable || isIOS);
   const totalStars = Object.values(stats.levelProgress).reduce((acc, p) => acc + p.stars, 0);
@@ -174,8 +178,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </div>
 
-        {/* Desktop Primary Navigation Tabs (Only visible when Admin is logged in AND enabled in panel) */}
-        {isAdminLoggedIn && Boolean(uiCustomization?.showNavbarTabs) && (
+        {/* Desktop Primary Navigation Tabs (Only visible when Full Admin is logged in AND enabled in panel) */}
+        {isFullAdmin && Boolean(uiCustomization?.showNavbarTabs) && (
           <nav className="hidden md:flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl">
             <button
               onClick={() => onSelectTab('arena')}
@@ -234,10 +238,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Right Status / Controls */}
         {(
           canShowInstallButton ||
-          (isAdminLoggedIn && Boolean(uiCustomization?.showNavbarRegistrationButton) && Boolean(onOpenRegistration)) ||
+          (isFullAdmin && Boolean(uiCustomization?.showNavbarRegistrationButton) && Boolean(onOpenRegistration)) ||
           Boolean(uiCustomization?.showNavbarStars) ||
           Boolean(uiCustomization?.showNavbarSoundButton) ||
-          (isAdminLoggedIn && Boolean(uiCustomization?.showNavbarAdminBadge)) ||
+          isCollaborator ||
+          (isFullAdmin && Boolean(uiCustomization?.showNavbarAdminBadge)) ||
           Boolean(uiCustomization?.showNavbarPlayerBadge)
         ) && (
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
@@ -247,7 +252,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {/* Quick Registration Button */}
-            {isAdminLoggedIn && Boolean(uiCustomization?.showNavbarRegistrationButton) && onOpenRegistration && (
+            {isFullAdmin && Boolean(uiCustomization?.showNavbarRegistrationButton) && onOpenRegistration && (
               <button
                 onClick={onOpenRegistration}
                 className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700 transition"
@@ -285,8 +290,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
+            {/* Collaborator Mode Button (reopens Data Collection & Ranking tab) */}
+            {isCollaborator && (
+              <button
+                onClick={onOpenAdmin}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] sm:min-h-[36px] rounded-lg text-xs font-semibold border bg-cyan-950/80 border-cyan-500/60 text-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.25)] transition"
+                title="Abrir Aba de Dados Recolhidos & Ranking"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="font-mono-code font-bold text-[11px]">
+                  DADOS
+                </span>
+              </button>
+            )}
+
             {/* Admin Mode Button */}
-            {isAdminLoggedIn && Boolean(uiCustomization?.showNavbarAdminBadge) && (
+            {isFullAdmin && Boolean(uiCustomization?.showNavbarAdminBadge) && (
               <button
                 onClick={onOpenAdmin}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] sm:min-h-[36px] rounded-lg text-xs font-semibold border bg-emerald-950/80 border-emerald-500/60 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)] transition"
@@ -316,8 +335,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
       </div>
 
-      {/* Mobile Admin Navigation Strip (only when Admin is logged in AND tabs enabled) */}
-      {isAdminLoggedIn && Boolean(uiCustomization?.showNavbarTabs) && (
+      {/* Mobile Admin Navigation Strip (only when Full Admin is logged in AND tabs enabled) */}
+      {isFullAdmin && Boolean(uiCustomization?.showNavbarTabs) && (
         <nav className="md:hidden border-t border-slate-800/80 px-2 py-1.5 grid grid-cols-4 gap-1 bg-slate-950/60">
           {[
             { id: 'arena' as const, label: 'Jogar', icon: Play },

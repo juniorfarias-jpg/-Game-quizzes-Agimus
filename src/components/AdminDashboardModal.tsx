@@ -11,7 +11,10 @@ import {
   PestKind,
   RoomThemeId,
   CustomFieldType,
-  CustomRegistrationField
+  CustomRegistrationField,
+  AuthenticatedStaffSession,
+  StaffUser,
+  StaffRole
 } from '../types/game';
 import { LEVELS } from '../utils/levels';
 import { updateAdminPassword } from '../utils/adminStorage';
@@ -19,6 +22,8 @@ import { THEME_PRESETS } from '../utils/brandingPresets';
 import { ROOM_THEMES, getRoomSceneImage } from '../utils/roomThemes';
 import { PestSprite, PEST_META } from './PestSprite';
 import { PWAInstallButton } from './PWAInstallButton';
+import { DataCollectionTab } from './DataCollectionTab';
+import { hashStaffPassword, normalizeStaffUsername } from '../utils/staffAuth';
 import { 
   ShieldCheck, 
   Settings, 
@@ -61,13 +66,20 @@ import {
   Monitor,
   Plus,
   Database,
-  Clock
+  Clock,
+  ClipboardList,
+  UserPlus,
+  UserCheck,
+  UserX,
+  Shield,
+  User
 } from 'lucide-react';
 
 interface AdminDashboardModalProps {
   isOpen: boolean;
   onClose: () => void;
   onLogout: () => void;
+  currentSession: AuthenticatedStaffSession | null;
   adminSettings: AppAdminSettings;
   onSaveAdminSettings: (settings: AppAdminSettings) => void;
   leaderboardEntries: LeaderboardEntry[];
@@ -77,12 +89,28 @@ interface AdminDashboardModalProps {
   registrations?: PlayerRegistration[];
   onDeleteRegistration?: (id: string) => void;
   onClearRegistrations?: () => void;
+  staffUsers: StaffUser[];
+  onSaveStaffUser: (user: StaffUser) => Promise<{ synced: boolean; error?: string }>;
+  onDeleteStaffUser: (id: string) => Promise<void>;
 }
+
+type DashboardTabId =
+  | 'data'
+  | 'branding'
+  | 'layout'
+  | 'mobile'
+  | 'registration'
+  | 'levels'
+  | 'image'
+  | 'endgame'
+  | 'leaderboard'
+  | 'security';
 
 export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   isOpen,
   onClose,
   onLogout,
+  currentSession,
   adminSettings,
   onSaveAdminSettings,
   leaderboardEntries,
@@ -92,11 +120,26 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   registrations = [],
   onDeleteRegistration,
   onClearRegistrations,
+  staffUsers = [],
+  onSaveStaffUser,
+  onDeleteStaffUser,
 }) => {
-  const [activeTab, setActiveTab] = useState<'branding' | 'layout' | 'mobile' | 'registration' | 'levels' | 'image' | 'endgame' | 'leaderboard' | 'security'>('branding');
+  const isFullAdmin = !currentSession || currentSession.role === 'admin';
+  const isCollaborator = currentSession?.role === 'collaborator';
+
+  const [activeTab, setActiveTab] = useState<DashboardTabId>(
+    isCollaborator ? 'data' : 'data'
+  );
   const [settingsDraft, setSettingsDraft] = useState<AppAdminSettings>(adminSettings);
   const [notification, setNotification] = useState<string | null>(null);
   const [mobilePreviewOrientation, setMobilePreviewOrientation] = useState<'portrait' | 'landscape'>('portrait');
+
+  // Lock Standard Collaborator strictly to the Data Collection & Ranking tab
+  useEffect(() => {
+    if (isCollaborator && activeTab !== 'data') {
+      setActiveTab('data');
+    }
+  }, [isCollaborator, activeTab]);
 
   // Sync draft whenever adminSettings changes (e.g. from cloud)
   useEffect(() => {
@@ -141,6 +184,17 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
   const [newFieldOptions, setNewFieldOptions] = useState('');
   const [newFieldRequired, setNewFieldRequired] = useState(false);
+
+  // Staff / Collaborator creation & management state
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffUsername, setNewStaffUsername] = useState('');
+  const [newStaffPassword, setNewStaffPassword] = useState('');
+  const [newStaffRole, setNewStaffRole] = useState<StaffRole>('collaborator');
+  const [showNewStaffPass, setShowNewStaffPass] = useState(false);
+  const [staffError, setStaffError] = useState('');
+  const [isSavingStaff, setIsSavingStaff] = useState(false);
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null);
+  const [resetUserPassword, setResetUserPassword] = useState('');
 
   if (!isOpen) return null;
 
@@ -389,6 +443,92 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     setNewPassword('');
     setConfirmPassword('');
     showToast('Senha de administrador alterada com sucesso!');
+  };
+
+  // Add new Staff User (Standard Collaborator or Administrator)
+  const handleAddStaffUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStaffError('');
+
+    const cleanName = newStaffName.trim();
+    const cleanUsername = normalizeStaffUsername(newStaffUsername);
+    const cleanPassword = newStaffPassword.trim();
+
+    if (!cleanName) {
+      setStaffError('Informe o nome do colaborador ou administrador.');
+      return;
+    }
+    if (!cleanUsername || cleanUsername.length < 3) {
+      setStaffError('Informe um usuário ou e-mail válido (mínimo 3 caracteres).');
+      return;
+    }
+    if (cleanUsername === 'admin') {
+      setStaffError('O usuário "admin" é reservado para a conta mestra.');
+      return;
+    }
+    if (staffUsers.some((u) => normalizeStaffUsername(u.username) === cleanUsername)) {
+      setStaffError('Já existe um usuário cadastrado com este e-mail/usuário.');
+      return;
+    }
+    if (cleanPassword.length < 4) {
+      setStaffError('A senha de acesso deve ter pelo menos 4 caracteres.');
+      return;
+    }
+
+    setIsSavingStaff(true);
+    try {
+      const passwordHash = await hashStaffPassword(cleanPassword);
+      const newUser: StaffUser = {
+        id: `staff_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        name: cleanName.slice(0, 80),
+        username: cleanUsername.slice(0, 120),
+        role: newStaffRole,
+        passwordHash,
+        active: true,
+        createdAt: new Date().toISOString(),
+        createdBy: currentSession?.name || 'Administrador',
+      };
+
+      const res = await onSaveStaffUser(newUser);
+      setNewStaffName('');
+      setNewStaffUsername('');
+      setNewStaffPassword('');
+      setNewStaffRole('collaborator');
+      showToast(
+        res.synced
+          ? `${newUser.role === 'admin' ? 'Administrador' : 'Colaborador Padrão'} "${newUser.name}" adicionado na base de dados!`
+          : `Usuário "${newUser.name}" salvo localmente.`
+      );
+    } finally {
+      setIsSavingStaff(false);
+    }
+  };
+
+  const handleToggleStaffRole = async (user: StaffUser) => {
+    const nextRole: StaffRole = user.role === 'admin' ? 'collaborator' : 'admin';
+    await onSaveStaffUser({ ...user, role: nextRole });
+    showToast(
+      `Perfil de "${user.name}" alterado para ${nextRole === 'admin' ? 'Administrador' : 'Colaborador Padrão'}.`
+    );
+  };
+
+  const handleToggleStaffActive = async (user: StaffUser) => {
+    await onSaveStaffUser({ ...user, active: !user.active });
+    showToast(`Conta "${user.name}" ${!user.active ? 'ativada' : 'desativada'}.`);
+  };
+
+  const handleResetStaffPassword = async (user: StaffUser) => {
+    const clean = resetUserPassword.trim();
+    if (clean.length < 4) {
+      setStaffError('A nova senha do usuário deve ter pelo menos 4 caracteres.');
+      return;
+    }
+    const passwordHash = await hashStaffPassword(clean);
+    await onSaveStaffUser({ ...user, passwordHash });
+    setResettingUserId(null);
+    setResetUserPassword('');
+    setStaffError('');
+    showToast(`Senha de "${user.name}" redefinida com sucesso!`);
   };
 
   // File upload for admin custom image
@@ -682,61 +822,79 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg"
               style={{ backgroundColor: settingsDraft.branding.primaryColor }}
             >
-              <ShieldCheck className="w-6 h-6 text-slate-950" />
+              {isCollaborator ? (
+                <ClipboardList className="w-6 h-6 text-slate-950" />
+              ) : (
+                <ShieldCheck className="w-6 h-6 text-slate-950" />
+              )}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-display font-black text-white tracking-wide">
-                  Central do Modo Administrador
+                  {isCollaborator
+                    ? 'Dados Recolhidos & Ranking'
+                    : 'Central do Modo Administrador'}
                 </h2>
-                <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500/60 text-[10px] font-mono-code font-bold text-emerald-400">
-                  NUVEM SINCRONIZADA
-                </span>
+                {isCollaborator ? (
+                  <span className="px-2 py-0.5 rounded bg-cyan-950 border border-cyan-500/60 text-[10px] font-mono-code font-bold text-cyan-300 uppercase">
+                    COLABORADOR PADRÃO · {currentSession?.name}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500/60 text-[10px] font-mono-code font-bold text-emerald-400">
+                    {currentSession?.name ? `ADMIN · ${currentSession.name}` : 'NUVEM SINCRONIZADA'}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-400">
-                Personalização de cores, logotipo da empresa, cadastro de leads, fases e banco de dados.
+                {isCollaborator
+                  ? 'Acesso exclusivo para consulta e exportação (PDF e Excel) das inscrições e ranking.'
+                  : 'Personalização de cores, logotipo da empresa, cadastro de leads, fases, equipa e banco de dados.'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleToggleScreenOrientationImmediate()}
-              className="px-3 py-2 flex items-center gap-1.5 text-xs font-bold rounded-lg border transition active:scale-95 whitespace-nowrap"
-              style={{
-                borderColor: `${settingsDraft.branding.primaryColor}66`,
-                backgroundColor: `${settingsDraft.branding.primaryColor}1a`,
-                color: settingsDraft.branding.primaryColor,
-              }}
-              title="Alternar o enquadramento de todo o aplicativo entre Na Vertical e Na Horizontal"
-            >
-              {currentScreenOrientation === 'vertical' ? (
-                <Smartphone className="w-3.5 h-3.5" />
-              ) : (
-                <Monitor className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {currentScreenOrientation === 'vertical' ? 'Ecrã: Na Vertical' : 'Ecrã: Na Horizontal'}
-              </span>
-            </button>
+            {isFullAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleToggleScreenOrientationImmediate()}
+                  className="px-3 py-2 flex items-center gap-1.5 text-xs font-bold rounded-lg border transition active:scale-95 whitespace-nowrap"
+                  style={{
+                    borderColor: `${settingsDraft.branding.primaryColor}66`,
+                    backgroundColor: `${settingsDraft.branding.primaryColor}1a`,
+                    color: settingsDraft.branding.primaryColor,
+                  }}
+                  title="Alternar o enquadramento de todo o aplicativo entre Na Vertical e Na Horizontal"
+                >
+                  {currentScreenOrientation === 'vertical' ? (
+                    <Smartphone className="w-3.5 h-3.5" />
+                  ) : (
+                    <Monitor className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {currentScreenOrientation === 'vertical' ? 'Ecrã: Na Vertical' : 'Ecrã: Na Horizontal'}
+                  </span>
+                </button>
 
-            <button
-              onClick={handleSaveAll}
-              className="px-4 py-2 flex items-center gap-1.5 text-xs font-bold text-white rounded-lg transition shadow-md active:scale-95"
-              style={{
-                backgroundColor: settingsDraft.branding.primaryColor,
-                boxShadow: `0 0 15px ${settingsDraft.branding.primaryColor}55`,
-              }}
-            >
-              <Save className="w-3.5 h-3.5 text-slate-950" />
-              <span className="text-slate-950 font-bold">Salvar na Nuvem</span>
-            </button>
+                <button
+                  onClick={handleSaveAll}
+                  className="px-4 py-2 flex items-center gap-1.5 text-xs font-bold text-white rounded-lg transition shadow-md active:scale-95"
+                  style={{
+                    backgroundColor: settingsDraft.branding.primaryColor,
+                    boxShadow: `0 0 15px ${settingsDraft.branding.primaryColor}55`,
+                  }}
+                >
+                  <Save className="w-3.5 h-3.5 text-slate-950" />
+                  <span className="text-slate-950 font-bold">Salvar na Nuvem</span>
+                </button>
+              </>
+            )}
 
             <button
               onClick={onLogout}
               className="px-3 py-2 text-xs font-semibold text-rose-300 hover:text-white bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800 rounded-lg transition"
-              title="Sair do Modo Administrador"
+              title="Sair da sessão"
             >
               Sair
             </button>
@@ -761,118 +919,150 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         {/* Tab Navigation */}
         <div className="px-4 pt-3 border-b border-slate-800/80 flex items-center gap-1.5 overflow-x-auto bg-slate-950/40">
           <button
-            onClick={() => setActiveTab('branding')}
+            onClick={() => setActiveTab('data')}
             className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'branding'
+              activeTab === 'data'
                 ? 'border-cyan-400 text-cyan-400'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <Palette className="w-4 h-4" />
-            <span>Cores & Logotipo</span>
+            <ClipboardList className="w-4 h-4" />
+            <span>Dados &amp; Ranking ({registrations.length})</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('layout')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'layout'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <LayoutTemplate className="w-4 h-4" />
-            <span>Textos & Layout Total</span>
-          </button>
+          {isFullAdmin && (
+            <>
+              <button
+                onClick={() => setActiveTab('branding')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'branding'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Palette className="w-4 h-4" />
+                <span>Cores &amp; Logotipo</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('mobile')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'mobile'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>Dispositivos Móveis</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('layout')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'layout'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <LayoutTemplate className="w-4 h-4" />
+                <span>Textos &amp; Layout Total</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('registration')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'registration'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Inscrição & Leads ({registrations.length})</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('mobile')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'mobile'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>Dispositivos Móveis</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('levels')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'levels'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span>Editor de Fases (1 a 6)</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('registration')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'registration'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>Config. Inscrição</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('image')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'image'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <ImageIcon className="w-4 h-4" />
-            <span>Cenário & Alvos</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('levels')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'levels'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Layers className="w-4 h-4" />
+                <span>Editor de Fases (1 a 6)</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('endgame')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'endgame'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Award className="w-4 h-4" />
-            <span>Imagem Fim de Jogo</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('image')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'image'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4" />
+                <span>Cenário &amp; Alvos</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('leaderboard')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'leaderboard'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Trophy className="w-4 h-4" />
-            <span>Gestão do Ranking</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('endgame')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'endgame'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Award className="w-4 h-4" />
+                <span>Imagem Fim de Jogo</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('security')}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              activeTab === 'security'
-                ? 'border-cyan-400 text-cyan-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Key className="w-4 h-4" />
-            <span>Segurança & Senha</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('leaderboard')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'leaderboard'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Trophy className="w-4 h-4" />
+                <span>Gestão do Ranking</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('security')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'security'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Key className="w-4 h-4" />
+                <span>Equipa &amp; Segurança</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* Tab Contents */}
         <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6">
+          {/* TAB 0: DADOS RECOLHIDOS DE INSCRIÇÃO & RANKING (ADMIN & COLABORADOR PADRÃO) */}
+          {activeTab === 'data' && (
+            <DataCollectionTab
+              registrations={registrations}
+              leaderboardEntries={leaderboardEntries}
+              configuredCustomFields={settingsDraft.registration.customFields || []}
+              companyName={settingsDraft.logo.companyName || 'AGIMUS'}
+              primaryColor={settingsDraft.branding.primaryColor}
+              isFullAdmin={isFullAdmin}
+              onDeleteRegistration={onDeleteRegistration}
+              onClearRegistrations={onClearRegistrations}
+              onDeleteLeaderboardEntry={onDeleteLeaderboardEntry}
+              onNotify={showToast}
+            />
+          )}
+
           {/* TAB 1: CORES & LOGOTIPO DA EMPRESA */}
-          {activeTab === 'branding' && (
+          {isFullAdmin && activeTab === 'branding' && (
             <div className="space-y-6">
               {/* Theme presets */}
               <div>
@@ -2495,7 +2685,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           )}
 
           {/* TAB 2: INSCRIÇÕES & CAPTURA DE DADOS NA BASE DE DADOS */}
-          {activeTab === 'registration' && (
+          {isFullAdmin && activeTab === 'registration' && (
             <div className="space-y-6">
               {/* Gate & Frequency Settings */}
               <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
@@ -3411,7 +3601,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           )}
 
           {/* TAB 3: Editor de Fases */}
-          {activeTab === 'levels' && (
+          {isFullAdmin && activeTab === 'levels' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -3753,7 +3943,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           )}
 
           {/* TAB 4: Cenário da Divisão & Alvos */}
-          {activeTab === 'image' && (
+          {isFullAdmin && activeTab === 'image' && (
             <div className="space-y-5">
               {/* Arena Scene Mode Selector */}
               <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
@@ -4233,7 +4423,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           )}
 
           {/* TAB: Imagem de Fim de Jogo */}
-          {activeTab === 'endgame' && (
+          {isFullAdmin && activeTab === 'endgame' && (
             <div className="space-y-6">
               <div>
                 <h3 className="text-sm font-bold text-white font-display uppercase tracking-wider flex items-center gap-2">
@@ -4485,7 +4675,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           )}
 
           {/* TAB 5: Gestão do Ranking */}
-          {activeTab === 'leaderboard' && (
+          {isFullAdmin && activeTab === 'leaderboard' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -4587,9 +4777,274 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             </div>
           )}
 
-          {/* TAB 6: Segurança & Senha Mestra */}
-          {activeTab === 'security' && (
+          {/* TAB 6: Equipa, Colaboradores & Segurança */}
+          {isFullAdmin && activeTab === 'security' && (
             <div className="space-y-5">
+              {/* Team & Collaborator Roles Management */}
+              <div className="p-5 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
+                    <Users className="w-4 h-4 text-cyan-400" />
+                    <span>Equipa: Adicionar Colaborador Padrão ou Administrador</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    O <strong className="text-cyan-300">Colaborador Padrão</strong> tem acesso exclusivo à aba <strong>Dados &amp; Ranking</strong> (para visualizar e exportar em PDF/Excel os dados recolhidos dos participantes). O <strong className="text-emerald-300">Administrador</strong> tem acesso total ao painel.
+                  </p>
+                </div>
+
+                <form onSubmit={handleAddStaffUser} className="p-4 bg-slate-950/80 border border-slate-800 rounded-xl space-y-3">
+                  <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                    Novo Usuário de Acesso
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Nome Completo:</label>
+                      <input
+                        type="text"
+                        value={newStaffName}
+                        onChange={(e) => {
+                          setNewStaffName(e.target.value);
+                          setStaffError('');
+                        }}
+                        placeholder="Ex: Ana Costa"
+                        maxLength={80}
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Usuário / E-mail:</label>
+                      <input
+                        type="text"
+                        value={newStaffUsername}
+                        onChange={(e) => {
+                          setNewStaffUsername(e.target.value);
+                          setStaffError('');
+                        }}
+                        placeholder="Ex: ana@agimus.pt"
+                        maxLength={120}
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Senha de Acesso:</label>
+                      <div className="relative">
+                        <input
+                          type={showNewStaffPass ? 'text' : 'password'}
+                          value={newStaffPassword}
+                          onChange={(e) => {
+                            setNewStaffPassword(e.target.value);
+                            setStaffError('');
+                          }}
+                          placeholder="Mínimo 4 caracteres"
+                          className="w-full pl-3 pr-8 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewStaffPass(!showNewStaffPass)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                        >
+                          {showNewStaffPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Tipo de Conta:</label>
+                      <select
+                        value={newStaffRole}
+                        onChange={(e) => setNewStaffRole(e.target.value as StaffRole)}
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-semibold"
+                      >
+                        <option value="collaborator">Colaborador Padrão (Só Dados/Ranking)</option>
+                        <option value="admin">Administrador (Acesso Total)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {staffError && (
+                    <div className="text-xs text-rose-400 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{staffError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-slate-400">
+                      {newStaffRole === 'collaborator'
+                        ? 'Permissão: verá apenas a aba de Dados Recolhidos & Ranking (PDF/Excel).'
+                        : 'Permissão: acesso completo a todas as configurações, fases e exclusões.'}
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={isSavingStaff}
+                      className="px-4 py-2 text-xs font-bold text-slate-950 rounded-lg flex items-center gap-1.5 transition shadow active:scale-95 disabled:opacity-50"
+                      style={{ backgroundColor: settingsDraft.branding.primaryColor }}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>{isSavingStaff ? 'Adicionando...' : 'Adicionar Usuário'}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Registered Staff List */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-slate-300 uppercase font-mono-code">
+                    Usuários Cadastrados ({staffUsers.length})
+                  </div>
+
+                  {staffUsers.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-500 text-center">
+                      Nenhum colaborador padrão ou administrador adicional cadastrado. Apenas a Senha Mestra está ativa.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {staffUsers.map((user) => {
+                        const isSelf = currentSession?.userId === user.id;
+                        return (
+                          <div
+                            key={user.id}
+                            className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                              user.active
+                                ? 'bg-slate-950/75 border-slate-800'
+                                : 'bg-slate-950/40 border-slate-800/50 opacity-70'
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                                  {user.role === 'admin' ? (
+                                    <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                  )}
+                                  <span>{user.name}</span>
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold uppercase ${
+                                    user.role === 'admin'
+                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+                                      : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
+                                  }`}
+                                >
+                                  {user.role === 'admin' ? 'Administrador' : 'Colaborador Padrão'}
+                                </span>
+                                {!user.active && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold uppercase bg-rose-950 text-rose-300 border border-rose-800">
+                                    Desativado
+                                  </span>
+                                )}
+                                {isSelf && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono-code font-bold uppercase bg-amber-500/15 text-amber-300 border border-amber-500/40">
+                                    Você
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono-code text-slate-400 flex flex-wrap items-center gap-3">
+                                <span>Login: <strong className="text-slate-200">{user.username}</strong></span>
+                                {user.lastLoginAt && (
+                                  <span>
+                                    Último acesso: {new Date(user.lastLoginAt).toLocaleString('pt-PT')}
+                                  </span>
+                                )}
+                              </div>
+
+                              {resettingUserId === user.id && (
+                                <div className="flex items-center gap-2 pt-1.5">
+                                  <input
+                                    type="password"
+                                    value={resetUserPassword}
+                                    onChange={(e) => setResetUserPassword(e.target.value)}
+                                    placeholder="Nova senha (mín. 4 caracteres)"
+                                    className="px-2.5 py-1 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetStaffPassword(user)}
+                                    className="px-2.5 py-1 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setResettingUserId(null);
+                                      setResetUserPassword('');
+                                    }}
+                                    className="px-2 py-1 text-[11px] text-slate-400 hover:text-white"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isSelf}
+                                onClick={() => handleToggleStaffRole(user)}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-slate-200 transition disabled:opacity-40"
+                                title="Alternar entre Colaborador Padrão e Administrador"
+                              >
+                                {user.role === 'admin' ? 'Mudar p/ Colaborador' : 'Tornar Admin'}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isSelf}
+                                onClick={() => handleToggleStaffActive(user)}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-slate-200 flex items-center gap-1 transition disabled:opacity-40"
+                              >
+                                {user.active ? (
+                                  <>
+                                    <UserX className="w-3 h-3 text-amber-400" />
+                                    <span>Desativar</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="w-3 h-3 text-emerald-400" />
+                                    <span>Ativar</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResettingUserId(resettingUserId === user.id ? null : user.id);
+                                  setResetUserPassword('');
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-cyan-300 transition"
+                              >
+                                Redefinir Senha
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isSelf}
+                                onClick={() => {
+                                  if (confirm(`Remover o usuário "${user.name}" (${user.username})?`)) {
+                                    onDeleteStaffUser(user.id);
+                                    showToast(`Usuário "${user.name}" removido.`);
+                                  }
+                                }}
+                                className="p-1.5 text-rose-400 hover:text-rose-200 hover:bg-rose-950/60 rounded-lg transition disabled:opacity-30"
+                                title="Remover usuário"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Lock Entire App with Password */}
               <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl flex items-center justify-between">
                 <div>
@@ -4603,7 +5058,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     )}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Exige que qualquer pessoa insira a senha mestra para jogar ou visualizar o app.
+                    Exige que qualquer pessoa insira uma senha de acesso para jogar ou visualizar o app.
                   </div>
                 </div>
 
@@ -4740,16 +5195,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             >
               Fechar Painel
             </button>
-            <button
-              onClick={handleSaveAll}
-              className="px-5 py-2 font-bold text-slate-950 rounded-xl transition shadow-lg active:scale-95"
-              style={{
-                backgroundColor: settingsDraft.branding.primaryColor,
-                boxShadow: `0 0 15px ${settingsDraft.branding.primaryColor}55`,
-              }}
-            >
-              Salvar Tudo
-            </button>
+            {isFullAdmin && (
+              <button
+                onClick={handleSaveAll}
+                className="px-5 py-2 font-bold text-slate-950 rounded-xl transition shadow-lg active:scale-95"
+                style={{
+                  backgroundColor: settingsDraft.branding.primaryColor,
+                  boxShadow: `0 0 15px ${settingsDraft.branding.primaryColor}55`,
+                }}
+              >
+                Salvar Tudo
+              </button>
+            )}
           </div>
         </div>
       </div>

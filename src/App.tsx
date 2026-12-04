@@ -12,7 +12,9 @@ import {
   AppAdminSettings,
   PlayerRegistration,
   RegistrationFormConfig,
-  PestKind
+  PestKind,
+  StaffUser,
+  AuthenticatedStaffSession
 } from './types/game';
 import { LEVELS, calculateTier, calculateStars, getMergedLevels } from './utils/levels';
 import { sound } from './utils/sound';
@@ -45,7 +47,12 @@ import {
   saveRegistration, 
   updateRegistrationGameResult,
   deleteRegistration, 
-  clearAllRegistrations 
+  clearAllRegistrations,
+  getLocalStaffUsers,
+  subscribeToCloudStaffUsers,
+  saveStaffUser,
+  deleteStaffUserCloud,
+  updateStaffUserLastLogin
 } from './services/firestoreSync';
 import { Navbar } from './components/Navbar';
 import { Arena } from './components/Arena';
@@ -89,9 +96,12 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [arenaKey, setArenaKey] = useState<number>(1);
 
-  // Admin and Master Settings (syncs with Firestore Cloud)
+  // Admin & Collaborator Role Sessions (syncs with Firestore Cloud)
   const [adminSettings, setAdminSettings] = useState<AppAdminSettings>(loadAdminSettings);
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
+  const [staffSession, setStaffSession] = useState<AuthenticatedStaffSession | null>(null);
+  const [staffUsers, setStaffUsers] = useState<StaffUser[]>(getLocalStaffUsers);
+  const isStaffLoggedIn = Boolean(staffSession);
+  const isFullAdmin = staffSession?.role === 'admin';
   const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
   const [showAdminDashboardModal, setShowAdminDashboardModal] = useState<boolean>(false);
 
@@ -157,12 +167,20 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  // 3b. Subscribe to Staff Users (Administrators & Standard Collaborators)
+  useEffect(() => {
+    const unsubscribe = subscribeToCloudStaffUsers((users) => {
+      setStaffUsers(users);
+    });
+    return () => unsubscribe();
+  }, []);
+
   // 4. Global Keyboard Listener for ALT + C Shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && (e.key === 'c' || e.key === 'C' || e.code === 'KeyC')) {
         e.preventDefault();
-        if (isAdminLoggedIn) {
+        if (isStaffLoggedIn) {
           setShowAdminDashboardModal((prev) => !prev);
         } else {
           setShowAdminLoginModal(true);
@@ -172,7 +190,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAdminLoggedIn]);
+  }, [isStaffLoggedIn]);
 
   // 5. Sync document title with Admin Customization
   useEffect(() => {
@@ -184,25 +202,41 @@ export default function App() {
 
   // Sync document title with Admin Customization (line above kept clean)
 
-  // Handle Admin Open
+  // Handle Admin / Collaborator Panel Open
   const handleOpenAdmin = () => {
-    if (isAdminLoggedIn) {
+    if (isStaffLoggedIn) {
       setShowAdminDashboardModal(true);
     } else {
       setShowAdminLoginModal(true);
     }
   };
 
-  const handleAdminLoginSuccess = () => {
-    setIsAdminLoggedIn(true);
+  const handleAdminLoginSuccess = (session: AuthenticatedStaffSession, matchedUser?: StaffUser) => {
+    setStaffSession(session);
     setShowAdminLoginModal(false);
     setShowAdminDashboardModal(true);
+    if (matchedUser) {
+      updateStaffUserLastLogin(matchedUser).catch(() => {});
+    }
   };
 
   const handleAdminLogout = () => {
-    setIsAdminLoggedIn(false);
+    setStaffSession(null);
     setShowAdminDashboardModal(false);
     setActiveTab('arena');
+  };
+
+  const handleSaveStaffUser = async (user: StaffUser) => {
+    setStaffUsers((prev) => {
+      const idx = prev.findIndex((u) => u.id === user.id);
+      return idx >= 0 ? prev.map((u, i) => (i === idx ? user : u)) : [user, ...prev];
+    });
+    return await saveStaffUser(user);
+  };
+
+  const handleDeleteStaffUser = async (id: string) => {
+    setStaffUsers((prev) => prev.filter((u) => u.id !== id));
+    await deleteStaffUserCloud(id);
   };
 
   const handleSaveAdminSettings = async (newSettings: AppAdminSettings) => {
@@ -560,7 +594,7 @@ export default function App() {
   };
 
   // Check if App is Locked behind Kiosk Mode
-  const isAppLocked = adminSettings.lockEntireAppWithPassword && !isAdminLoggedIn;
+  const isAppLocked = adminSettings.lockEntireAppWithPassword && !isStaffLoggedIn;
   const primaryColor = adminSettings.branding.primaryColor || '#00d2ff';
   const secondaryColor = adminSettings.branding.secondaryColor || '#6366f1';
   const bgColor = adminSettings.branding.backgroundColor || '#090d16';
@@ -663,7 +697,8 @@ export default function App() {
           onSelectTab={setActiveTab}
           stats={playerStats}
           soundEnabled={soundEnabled}
-          isAdminLoggedIn={isAdminLoggedIn}
+          isAdminLoggedIn={isStaffLoggedIn}
+          staffRole={staffSession?.role ?? null}
           onOpenAdmin={handleOpenAdmin}
           onToggleSound={handleToggleSound}
           onOpenCertificate={() => setShowCertificateModal(true)}
@@ -704,12 +739,12 @@ export default function App() {
               onBeforeStart={handleBeforeArenaStart}
               autoStartSignal={autoStartSignal}
               onComplete={handleStageComplete}
-              isAdminLoggedIn={isAdminLoggedIn}
+              isAdminLoggedIn={isFullAdmin}
               primaryColor={primaryColor}
             />
 
             {/* Admin-Only Controls & Level Switcher (Hidden by default; toggleable in Admin Panel) */}
-            {isAdminLoggedIn && Boolean(uiCustom?.showBottomAdminBar) && (
+            {isFullAdmin && Boolean(uiCustom?.showBottomAdminBar) && (
               <div className="space-y-3 mt-6 animate-in fade-in duration-200">
                 {/* Quick Level Switcher Below Arena */}
                 <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-900/60 border border-slate-800/80 rounded-xl">
@@ -896,7 +931,7 @@ export default function App() {
         onOpenAdmin={handleOpenAdmin}
       />
 
-      {/* Registration Modal (Participant Form only for regular users; Admin also sees Config & Leads) */}
+      {/* Registration Modal (Participant Form only for regular users & collaborators; Full Admin also sees Config & Leads) */}
       <RegistrationModal
         isOpen={showRegistrationModal}
         onClose={() => {
@@ -912,29 +947,33 @@ export default function App() {
         registrations={registrations}
         onDeleteRegistration={handleDeleteRegistration}
         onClearRegistrations={handleClearRegistrations}
-        isAdminLoggedIn={isAdminLoggedIn}
+        isAdminLoggedIn={isFullAdmin}
         onOpenAdminLogin={() => setShowAdminLoginModal(true)}
       />
 
-      {/* Admin Login Modal (Triggered via ALT+C or Admin Button) */}
+      {/* Admin & Collaborator Login Modal (Triggered via ALT+C or Logo Gesture) */}
       <AdminLoginModal
         isOpen={showAdminLoginModal || isAppLocked}
         onClose={() => setShowAdminLoginModal(false)}
         onSuccess={handleAdminLoginSuccess}
+        staffUsers={staffUsers}
+        masterPassword={adminSettings.passwordHash}
+        adminDisplayName={adminSettings.adminDisplayName}
         isKioskLock={isAppLocked}
-        title={isAppLocked ? 'Aplicativo Bloqueado pelo Administrador' : 'Acesso ao Modo Administrador'}
+        title={isAppLocked ? 'Aplicativo Bloqueado pelo Administrador' : 'Acesso ao Painel & Equipa'}
         subtitle={
           isAppLocked
-            ? 'Este jogo foi configurado no modo restrito/kiosk. Insira a senha mestra para desbloquear.'
-            : 'Insira a senha mestra para abrir o Painel de Controle e gerenciar todas as configurações do aplicativo.'
+            ? 'Este jogo foi configurado no modo restrito/kiosk. Insira suas credenciais para desbloquear.'
+            : 'Entre como Administrador (acesso total) ou Colaborador Padrão (apenas dados recolhidos & ranking).'
         }
       />
 
-      {/* Full Administrator Dashboard Modal */}
+      {/* Administrator & Collaborator Dashboard Modal */}
       <AdminDashboardModal
         isOpen={showAdminDashboardModal}
         onClose={() => setShowAdminDashboardModal(false)}
         onLogout={handleAdminLogout}
+        currentSession={staffSession}
         adminSettings={adminSettings}
         onSaveAdminSettings={handleSaveAdminSettings}
         leaderboardEntries={leaderboard}
@@ -944,6 +983,9 @@ export default function App() {
         registrations={registrations}
         onDeleteRegistration={handleDeleteRegistration}
         onClearRegistrations={handleClearRegistrations}
+        staffUsers={staffUsers}
+        onSaveStaffUser={handleSaveStaffUser}
+        onDeleteStaffUser={handleDeleteStaffUser}
       />
       {/* PWA Offline Banner */}
       <OfflineIndicator />

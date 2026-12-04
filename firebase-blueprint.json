@@ -63,6 +63,23 @@
       },
       "required": ["playerName", "score", "averageReactionMs"]
     },
+    "StaffUser": {
+      "title": "StaffUser",
+      "description": "Conta de colaborador padrão ou administrador com controle de acesso ao painel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "username": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "collaborator"] },
+        "passwordHash": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 80 },
+        "lastLoginAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "username", "role", "passwordHash", "active", "createdAt"]
+    },
     "SystemTest": {
       "title": "SystemTest",
       "description": "Documento de teste de conexão com o banco de dados.",
@@ -84,6 +101,10 @@
     "/leaderboard/{entryId}": {
       "schema": "LeaderboardEntry",
       "description": "Armazena pontuações mundiais acessíveis por qualquer dispositivo."
+    },
+    "/staff_users/{userId}": {
+      "schema": "StaffUser",
+      "description": "Armazena contas de colaboradores padrão e administradores."
     },
     "/system/{testId}": {
       "schema": "SystemTest",

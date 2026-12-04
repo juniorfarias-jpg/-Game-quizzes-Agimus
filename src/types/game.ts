@@ -191,6 +191,28 @@ export interface MobileOptimizationConfig {
   recommendedOrientation: 'any' | 'portrait' | 'landscape';
 }
 
+export type StaffRole = 'admin' | 'collaborator';
+
+export interface StaffUser {
+  id: string;
+  name: string;
+  username: string;
+  role: StaffRole;
+  passwordHash: string;
+  active: boolean;
+  createdAt: string;
+  createdBy?: string;
+  lastLoginAt?: string;
+}
+
+export interface AuthenticatedStaffSession {
+  userId: string;
+  name: string;
+  username: string;
+  role: StaffRole;
+  isMaster?: boolean;
+}
+
 export interface AppAdminSettings {
   passwordHash: string; // Master administrator password
   lockEntireAppWithPassword: boolean; // Require password to access and play the game

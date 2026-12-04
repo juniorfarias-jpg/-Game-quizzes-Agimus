@@ -32,6 +32,20 @@ service cloud.firestore {
         && (!('customFieldLabels' in data) || data.customFieldLabels is map);
     }
 
+    function isValidStaffUser(data) {
+      return data.keys().hasAll(['id', 'name', 'username', 'role', 'passwordHash', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'username', 'role', 'passwordHash', 'active', 'createdAt', 'createdBy', 'lastLoginAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 64
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.username is string && data.username.size() > 0 && data.username.size() <= 120
+        && data.role in ['admin', 'collaborator']
+        && data.passwordHash is string && data.passwordHash.size() >= 8 && data.passwordHash.size() <= 200
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'createdBy', 80)
+        && isValidOptionalString(data, 'lastLoginAt', 64);
+    }
+
     match /settings/{settingId} {
       allow read: if true;
       allow write: if isValidId(settingId);
@@ -51,6 +65,12 @@ service cloud.firestore {
         && request.resource.data.playerName.size() <= 80
         && request.resource.data.score is number;
       allow delete: if isValidId(entryId);
+    }
+
+    match /staff_users/{userId} {
+      allow read: if true;
+      allow create, update: if isValidId(userId) && isValidStaffUser(request.resource.data);
+      allow delete: if isValidId(userId);
     }
 
     match /system/{testId} {

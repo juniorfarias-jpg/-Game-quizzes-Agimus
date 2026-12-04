@@ -10,15 +10,17 @@ import {
   limit 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { AppAdminSettings, PlayerRegistration, LeaderboardEntry } from '../types/game';
+import { AppAdminSettings, PlayerRegistration, LeaderboardEntry, StaffUser } from '../types/game';
 import { DEFAULT_ADMIN_SETTINGS, saveAdminSettings } from '../utils/adminStorage';
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC_ID = 'global_config';
 const REGISTRATIONS_COLLECTION = 'registrations';
 const LEADERBOARD_COLLECTION = 'leaderboard';
+const STAFF_USERS_COLLECTION = 'staff_users';
 
 const LOCAL_REGISTRATIONS_KEY = 'neuroreflex_local_registrations_v1';
+const LOCAL_STAFF_USERS_KEY = 'neuroreflex_local_staff_users_v1';
 
 enum OperationType {
   CREATE = 'create',
@@ -408,3 +410,110 @@ export async function clearAllLeaderboardCloud(): Promise<void> {
     logFirestoreError(err, OperationType.DELETE, LEADERBOARD_COLLECTION);
   }
 }
+
+// -------------------------------------------------------------
+// STAFF USERS & ROLES SYNC (Administrators & Standard Collaborators)
+// -------------------------------------------------------------
+
+function sanitizeStaffUserForFirestore(user: StaffUser): StaffUser {
+  const sanitized: StaffUser = {
+    id: (user.id || `staff-${Date.now()}`).slice(0, 64),
+    name: (user.name || '').trim().slice(0, 80) || 'Colaborador',
+    username: (user.username || '').trim().toLowerCase().slice(0, 120),
+    role: user.role === 'admin' ? 'admin' : 'collaborator',
+    passwordHash: (user.passwordHash || '').slice(0, 200),
+    active: user.active !== false,
+    createdAt: (user.createdAt || new Date().toISOString()).slice(0, 64),
+  };
+
+  if (user.createdBy && user.createdBy.trim()) {
+    sanitized.createdBy = user.createdBy.trim().slice(0, 80);
+  }
+  if (user.lastLoginAt && user.lastLoginAt.trim()) {
+    sanitized.lastLoginAt = user.lastLoginAt.trim().slice(0, 64);
+  }
+
+  return sanitized;
+}
+
+export function getLocalStaffUsers(): StaffUser[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_STAFF_USERS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalStaffUsers(users: StaffUser[]): void {
+  try {
+    localStorage.setItem(LOCAL_STAFF_USERS_KEY, JSON.stringify(users));
+  } catch {}
+}
+
+export function subscribeToCloudStaffUsers(
+  onUpdate: (users: StaffUser[]) => void
+): () => void {
+  try {
+    const collRef = collection(db, STAFF_USERS_COLLECTION);
+    const q = query(collRef, limit(200));
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const items: StaffUser[] = [];
+        snapshot.forEach((d) => items.push({ ...(d.data() as StaffUser), id: d.id }));
+        items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        saveLocalStaffUsers(items);
+        onUpdate(items);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, STAFF_USERS_COLLECTION);
+      }
+    );
+    return unsubscribe;
+  } catch (err) {
+    logFirestoreError(err, OperationType.LIST, STAFF_USERS_COLLECTION);
+    return () => {};
+  }
+}
+
+export async function saveStaffUser(user: StaffUser): Promise<{ synced: boolean; error?: string }> {
+  const sanitized = sanitizeStaffUserForFirestore(user);
+
+  const localList = getLocalStaffUsers();
+  const existingIdx = localList.findIndex((u) => u.id === sanitized.id);
+  const updatedLocal = existingIdx >= 0
+    ? localList.map((u, i) => (i === existingIdx ? sanitized : u))
+    : [sanitized, ...localList];
+  saveLocalStaffUsers(updatedLocal);
+
+  const path = `${STAFF_USERS_COLLECTION}/${sanitized.id}`;
+  try {
+    const docRef = doc(db, STAFF_USERS_COLLECTION, sanitized.id);
+    await setDoc(docRef, sanitized);
+    return { synced: true };
+  } catch (err) {
+    const msg = logFirestoreError(err, OperationType.WRITE, path);
+    return { synced: false, error: msg };
+  }
+}
+
+export async function deleteStaffUserCloud(id: string): Promise<void> {
+  const localList = getLocalStaffUsers().filter((u) => u.id !== id);
+  saveLocalStaffUsers(localList);
+  try {
+    await deleteDoc(doc(db, STAFF_USERS_COLLECTION, id));
+  } catch (err) {
+    logFirestoreError(err, OperationType.DELETE, `${STAFF_USERS_COLLECTION}/${id}`);
+  }
+}
+
+export async function updateStaffUserLastLogin(user: StaffUser): Promise<void> {
+  const updated: StaffUser = {
+    ...user,
+    lastLoginAt: new Date().toISOString(),
+  };
+  await saveStaffUser(updated);
+}
+
