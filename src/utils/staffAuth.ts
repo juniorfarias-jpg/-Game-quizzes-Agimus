@@ -59,82 +59,109 @@ export async function verifyStaffPassword(password: string, storedHash: string):
   return password === storedHash;
 }
 
+export const DEFAULT_MASTER_USERNAME = 'admin';
+
 export async function authenticateStaffLogin(params: {
   username: string;
   password: string;
   staffUsers: StaffUser[];
   masterPassword: string;
+  adminUsername?: string;
   adminDisplayName?: string;
 }): Promise<{ session: AuthenticatedStaffSession; matchedStaffUser?: StaffUser } | { error: string }> {
   const normalizedUser = normalizeStaffUsername(params.username);
   const cleanPassword = params.password.trim();
 
+  if (!normalizedUser && !cleanPassword) {
+    return { error: 'Por favor informe o nome / usuário e a senha de acesso.' };
+  }
+  if (!normalizedUser) {
+    return { error: 'Por favor informe o nome / usuário ou e-mail.' };
+  }
   if (!cleanPassword) {
     return { error: 'Por favor digite a senha de acesso.' };
   }
 
-  // If username/email is entered, authenticate against staff accounts first
-  if (normalizedUser) {
-    const matched = params.staffUsers.find(
-      (u) => normalizeStaffUsername(u.username) === normalizedUser
-    );
+  // 1. Check registered Staff / Admin / Collaborator accounts first (by username or exact name)
+  const matchedByUsername = params.staffUsers.find(
+    (u) => normalizeStaffUsername(u.username) === normalizedUser
+  );
 
-    if (!matched) {
-      // Allow master login if user explicitly typed "admin"
-      if (normalizedUser === 'admin' && cleanPassword === (params.masterPassword || 'admin123')) {
-        return {
-          session: {
-            userId: 'master_admin',
-            name: params.adminDisplayName?.trim() || 'Administrador Mestre',
-            username: 'admin',
-            role: 'admin',
-            isMaster: true,
-          },
-        };
-      }
-      return { error: 'Usuário / e-mail não encontrado.' };
-    }
-
-    if (!matched.active) {
+  if (matchedByUsername) {
+    if (!matchedByUsername.active) {
       return { error: 'Esta conta está desativada. Contate um administrador.' };
     }
 
-    const valid = await verifyStaffPassword(cleanPassword, matched.passwordHash);
+    const valid = await verifyStaffPassword(cleanPassword, matchedByUsername.passwordHash);
     if (!valid) {
       return { error: 'Senha incorreta para este usuário. Tente novamente.' };
     }
 
     return {
       session: {
-        userId: matched.id,
-        name: matched.name,
-        username: matched.username,
-        role: matched.role,
+        userId: matchedByUsername.id,
+        name: matchedByUsername.name,
+        username: matchedByUsername.username,
+        role: matchedByUsername.role,
         isMaster: false,
       },
-      matchedStaffUser: matched,
+      matchedStaffUser: matchedByUsername,
     };
   }
 
-  // No username entered -> verify Master Administrator password
-  const targetMaster = params.masterPassword || 'admin123';
-  if (cleanPassword === targetMaster) {
+  const matchedByNameList = params.staffUsers.filter(
+    (u) => normalizeStaffUsername(u.name) === normalizedUser
+  );
+
+  if (matchedByNameList.length > 0) {
+    for (const candidate of matchedByNameList) {
+      const valid = await verifyStaffPassword(cleanPassword, candidate.passwordHash);
+      if (valid) {
+        if (!candidate.active) {
+          return { error: 'Esta conta está desativada. Contate um administrador.' };
+        }
+        return {
+          session: {
+            userId: candidate.id,
+            name: candidate.name,
+            username: candidate.username,
+            role: candidate.role,
+            isMaster: false,
+          },
+          matchedStaffUser: candidate,
+        };
+      }
+    }
+    if (matchedByNameList.every((u) => !u.active)) {
+      return { error: 'Esta conta está desativada. Contate um administrador.' };
+    }
+    return { error: 'Senha incorreta para este usuário. Tente novamente.' };
+  }
+
+  // 2. Check Master Administrator (strictly requires matching master username/displayName AND password)
+  const configuredMasterUser = normalizeStaffUsername(params.adminUsername || DEFAULT_MASTER_USERNAME) || DEFAULT_MASTER_USERNAME;
+  const normalizedDisplayName = params.adminDisplayName ? normalizeStaffUsername(params.adminDisplayName) : '';
+  const isMasterIdentifier =
+    normalizedUser === configuredMasterUser ||
+    (normalizedDisplayName.length > 0 && normalizedUser === normalizedDisplayName);
+
+  if (isMasterIdentifier) {
+    const targetMaster = params.masterPassword || 'admin123';
+    const masterValid = await verifyStaffPassword(cleanPassword, targetMaster);
+    if (!masterValid) {
+      return { error: 'Senha incorreta para o Administrador. Tente novamente.' };
+    }
+
     return {
       session: {
         userId: 'master_admin',
         name: params.adminDisplayName?.trim() || 'Administrador Mestre',
-        username: 'admin',
+        username: params.adminUsername?.trim() || DEFAULT_MASTER_USERNAME,
         role: 'admin',
         isMaster: true,
       },
     };
   }
 
-  if (params.staffUsers.length > 0) {
-    return {
-      error: 'Senha mestra incorreta. Para entrar como Colaborador Padrão ou usuário cadastrado, informe também o Usuário / E-mail.',
-    };
-  }
-
-  return { error: 'Senha incorreta. Tente novamente.' };
+  return { error: 'Nome / usuário ou senha inválidos. Verifique os dados informados.' };
 }

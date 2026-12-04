@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Lock, Key, ShieldCheck, X, Eye, EyeOff, AlertCircle, User } from 'lucide-react';
 import { AuthenticatedStaffSession, StaffUser } from '../types/game';
 import { authenticateStaffLogin } from '../utils/staffAuth';
@@ -9,6 +9,7 @@ interface AdminLoginModalProps {
   onSuccess: (session: AuthenticatedStaffSession, matchedStaffUser?: StaffUser) => void;
   staffUsers: StaffUser[];
   masterPassword: string;
+  adminUsername?: string;
   adminDisplayName?: string;
   title?: string;
   subtitle?: string;
@@ -21,9 +22,10 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   onSuccess,
   staffUsers,
   masterPassword,
+  adminUsername,
   adminDisplayName,
   title = 'Acesso Painel / Equipa',
-  subtitle = 'Entre como Administrador ou Colaborador Padrão para acessar o painel conforme o seu perfil.',
+  subtitle = 'Informe seu nome / usuário e senha de acesso para entrar no painel conforme o seu perfil.',
   isKioskLock = false,
 }) => {
   const [username, setUsername] = useState('');
@@ -33,16 +35,33 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Always start with clean empty fields whenever the login modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setUsername('');
+      setPassword('');
+      setShowPassword(false);
+      setError(false);
+      setErrorMessage('');
+      setIsSubmitting(false);
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const hasCustomStaff = staffUsers.length > 0;
-  const isDefaultMasterPassword = !masterPassword || masterPassword === 'admin123';
+  const canSubmit = username.trim().length > 0 && password.trim().length > 0 && !isSubmitting;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!username.trim()) {
+      setError(true);
+      setErrorMessage('Por favor informe o nome / usuário ou e-mail.');
+      return;
+    }
     if (!password.trim()) {
       setError(true);
-      setErrorMessage('Por favor digite a senha.');
+      setErrorMessage('Por favor digite a senha de acesso.');
       return;
     }
 
@@ -53,6 +72,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         password,
         staffUsers,
         masterPassword,
+        adminUsername,
         adminDisplayName,
       });
 
@@ -79,6 +99,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
         {!isKioskLock && (
           <button
+            type="button"
             onClick={onClose}
             className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded-lg transition"
           >
@@ -99,48 +120,54 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Optional Username / Email for Staff Users */}
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+          {/* Required Name / Username / Email */}
           <div>
             <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 font-mono-code">
-              Usuário ou E-mail {hasCustomStaff ? '' : '(Opcional)'}
+              Nome / Usuário de Acesso <span className="text-rose-400">*</span>
             </label>
             <div className="relative">
               <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
+                name="kiosk-staff-name"
+                required
+                autoFocus
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value);
                   setError(false);
                 }}
-                placeholder={
-                  hasCustomStaff
-                    ? 'Ex: colaborador@empresa.com (ou vazio p/ Admin Mestre)'
-                    : 'Deixe vazio para entrar com a Senha Mestra'
-                }
-                autoComplete="username"
-                className="w-full pl-9 pr-3 py-2.5 text-xs bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 transition"
+                placeholder="Digite seu nome, usuário ou e-mail..."
+                className={`w-full pl-9 pr-3 py-2.5 text-xs bg-slate-950 border rounded-xl text-white placeholder-slate-500 focus:outline-none transition ${
+                  error && !username.trim()
+                    ? 'border-red-500 ring-1 ring-red-500'
+                    : 'border-slate-700 focus:border-cyan-400'
+                }`}
               />
             </div>
           </div>
 
-          {/* Password */}
+          {/* Required Password */}
           <div>
             <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 font-mono-code">
-              Senha de Acesso
+              Senha de Acesso <span className="text-rose-400">*</span>
             </label>
             <div className="relative">
               <Key className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 type={showPassword ? 'text' : 'password'}
+                name="kiosk-staff-pass"
+                required
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
                   setError(false);
                 }}
-                autoFocus
-                autoComplete="current-password"
                 placeholder="Insira a senha de acesso..."
                 className={`w-full pl-9 pr-10 py-2.5 text-xs bg-slate-950 border rounded-xl text-white placeholder-slate-500 focus:outline-none transition ${
                   error ? 'border-red-500 ring-1 ring-red-500' : 'border-slate-700 focus:border-cyan-400'
@@ -165,16 +192,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
           {hasCustomStaff && (
             <div className="p-2.5 bg-slate-900/70 border border-slate-800 rounded-xl text-[11px] text-slate-400 leading-relaxed">
-              <strong className="text-cyan-300">Colaborador Padrão:</strong> informe seu usuário/e-mail e senha para acessar apenas os dados recolhidos e ranking.
-            </div>
-          )}
-
-          {isDefaultMasterPassword && (
-            <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-[11px] text-slate-400 flex items-center justify-between">
-              <span>Senha mestra inicial:</span>
-              <code className="px-1.5 py-0.5 bg-cyan-950/80 border border-cyan-800/60 rounded text-cyan-300 font-bold font-mono-code">
-                admin123
-              </code>
+              <strong className="text-cyan-300">Acesso por Perfil:</strong> informe o nome/usuário e a senha cadastrados para Administrador ou Colaborador Padrão.
             </div>
           )}
 
@@ -191,8 +209,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="w-full py-2.5 px-4 flex items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 rounded-xl transition shadow-[0_0_15px_rgba(34,211,238,0.3)] active:scale-95 disabled:opacity-50"
+              disabled={!canSubmit}
+              className="w-full py-2.5 px-4 flex items-center justify-center gap-2 text-xs font-bold text-white bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 rounded-xl transition shadow-[0_0_15px_rgba(34,211,238,0.3)] active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>{isSubmitting ? 'Verificando...' : 'Entrar no Painel'}</span>

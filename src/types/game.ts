@@ -258,6 +258,7 @@ export interface AppAdminSettings {
   singleStageOnly?: boolean; // When true, game uses only a single configured stage
   singleStageId?: number; // Which stage template (1..6) is used in single-stage mode
   tournamentMode: boolean; // Strict tournament mode: disables dev cheats
+  adminUsername?: string; // Master administrator required login name/username
   adminDisplayName: string;
   branding: BrandingColorsConfig;
   logo: CompanyLogoConfig;

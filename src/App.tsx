@@ -103,6 +103,7 @@ export default function App() {
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>(getLocalStaffUsers);
   const isStaffLoggedIn = Boolean(staffSession);
   const isFullAdmin = staffSession?.role === 'admin';
+  const [isKioskUnlocked, setIsKioskUnlocked] = useState<boolean>(false);
   const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
   const [showAdminDashboardModal, setShowAdminDashboardModal] = useState<boolean>(false);
 
@@ -180,14 +181,16 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // 4. Global Keyboard Listener for ALT + C Shortcut
+  // 4. Global Keyboard Listener for ALT + C Shortcut (always prompts Name + Password to enter)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && (e.key === 'c' || e.key === 'C' || e.code === 'KeyC')) {
         e.preventDefault();
-        if (isStaffLoggedIn) {
-          setShowAdminDashboardModal((prev) => !prev);
+        if (showAdminDashboardModal) {
+          setShowAdminDashboardModal(false);
+          setStaffSession(null);
         } else {
+          setStaffSession(null);
           setShowAdminLoginModal(true);
         }
       }
@@ -195,7 +198,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isStaffLoggedIn]);
+  }, [showAdminDashboardModal]);
 
   // 5. Sync document title with Admin Customization
   useEffect(() => {
@@ -207,17 +210,18 @@ export default function App() {
 
   // Sync document title with Admin Customization (line above kept clean)
 
-  // Handle Admin / Collaborator Panel Open
+  // Handle Admin / Collaborator Panel Open (always requires fresh Name + Password)
   const handleOpenAdmin = () => {
-    if (isStaffLoggedIn) {
-      setShowAdminDashboardModal(true);
-    } else {
-      setShowAdminLoginModal(true);
+    if (showAdminDashboardModal && isStaffLoggedIn) {
+      return;
     }
+    setStaffSession(null);
+    setShowAdminLoginModal(true);
   };
 
   const handleAdminLoginSuccess = (session: AuthenticatedStaffSession, matchedUser?: StaffUser) => {
     setStaffSession(session);
+    setIsKioskUnlocked(true);
     setShowAdminLoginModal(false);
     setShowAdminDashboardModal(true);
     if (matchedUser) {
@@ -225,8 +229,14 @@ export default function App() {
     }
   };
 
+  const handleCloseAdminDashboard = () => {
+    setShowAdminDashboardModal(false);
+    setStaffSession(null);
+  };
+
   const handleAdminLogout = () => {
     setStaffSession(null);
+    setIsKioskUnlocked(false);
     setShowAdminDashboardModal(false);
     setActiveTab('arena');
   };
@@ -607,7 +617,7 @@ export default function App() {
   };
 
   // Check if App is Locked behind Kiosk Mode
-  const isAppLocked = adminSettings.lockEntireAppWithPassword && !isStaffLoggedIn;
+  const isAppLocked = adminSettings.lockEntireAppWithPassword && !isKioskUnlocked && !isStaffLoggedIn;
   const primaryColor = adminSettings.branding.primaryColor || '#00d2ff';
   const secondaryColor = adminSettings.branding.secondaryColor || '#6366f1';
   const bgColor = adminSettings.branding.backgroundColor || '#090d16';
@@ -1021,20 +1031,21 @@ export default function App() {
         onSuccess={handleAdminLoginSuccess}
         staffUsers={staffUsers}
         masterPassword={adminSettings.passwordHash}
+        adminUsername={adminSettings.adminUsername}
         adminDisplayName={adminSettings.adminDisplayName}
         isKioskLock={isAppLocked}
         title={isAppLocked ? 'Aplicativo Bloqueado pelo Administrador' : 'Acesso ao Painel & Equipa'}
         subtitle={
           isAppLocked
-            ? 'Este jogo foi configurado no modo restrito/kiosk. Insira suas credenciais para desbloquear.'
-            : 'Entre como Administrador (acesso total) ou Colaborador Padrão (apenas dados recolhidos & ranking).'
+            ? 'Este jogo foi configurado no modo restrito/kiosk. Insira seu nome/usuário e senha para desbloquear.'
+            : 'Informe nome/usuário e senha para entrar como Administrador (acesso total) ou Colaborador Padrão (dados & ranking).'
         }
       />
 
       {/* Administrator & Collaborator Dashboard Modal */}
       <AdminDashboardModal
-        isOpen={showAdminDashboardModal}
-        onClose={() => setShowAdminDashboardModal(false)}
+        isOpen={showAdminDashboardModal && Boolean(staffSession)}
+        onClose={handleCloseAdminDashboard}
         onLogout={handleAdminLogout}
         currentSession={staffSession}
         adminSettings={adminSettings}
@@ -1051,6 +1062,7 @@ export default function App() {
         onDeleteStaffUser={handleDeleteStaffUser}
         onPreviewSlideshow={() => {
           setShowAdminDashboardModal(false);
+          setStaffSession(null);
           setShowResultModal(false);
           setShowRegistrationModal(false);
           setActiveTab('arena');

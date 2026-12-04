@@ -77,6 +77,7 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
   singleStageOnly: false,
   singleStageId: 1,
   tournamentMode: false,
+  adminUsername: 'admin',
   adminDisplayName: 'Administrador Agimus',
   branding: {
     primaryColor: '#00d2ff',
@@ -152,6 +153,7 @@ export function loadAdminSettings(): AppAdminSettings {
     return {
       ...DEFAULT_ADMIN_SETTINGS,
       ...parsed,
+      adminUsername: (parsed.adminUsername || DEFAULT_ADMIN_SETTINGS.adminUsername || 'admin').trim() || 'admin',
       endGameImage: {
         ...DEFAULT_ADMIN_SETTINGS.endGameImage,
         ...(parsed.endGameImage || {}),

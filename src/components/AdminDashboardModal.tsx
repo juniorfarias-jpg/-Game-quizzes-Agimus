@@ -24,7 +24,7 @@ import { PestSprite, PEST_META } from './PestSprite';
 import { PWAInstallButton } from './PWAInstallButton';
 import { DataCollectionTab } from './DataCollectionTab';
 import { IdleSlideshowTab } from './IdleSlideshowTab';
-import { hashStaffPassword, normalizeStaffUsername } from '../utils/staffAuth';
+import { hashStaffPassword, normalizeStaffUsername, verifyStaffPassword } from '../utils/staffAuth';
 import { compressImageToDataUrl } from '../utils/localMediaStorage';
 import { 
   ShieldCheck, 
@@ -132,7 +132,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   onDeleteStaffUser,
   onPreviewSlideshow,
 }) => {
-  const isFullAdmin = !currentSession || currentSession.role === 'admin';
+  const isFullAdmin = currentSession?.role === 'admin';
   const isCollaborator = currentSession?.role === 'collaborator';
 
   const [activeTab, setActiveTab] = useState<DashboardTabId>(
@@ -205,7 +205,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [resetUserPassword, setResetUserPassword] = useState('');
 
-  if (!isOpen) return null;
+  if (!isOpen || !currentSession) return null;
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setNotificationType(type);
@@ -444,7 +444,11 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     setPasswordError('');
     setPasswordSuccess(false);
 
-    if (currentPassword !== adminSettings.passwordHash) {
+    const validCurrent = await verifyStaffPassword(
+      currentPassword,
+      adminSettings.passwordHash || 'admin123'
+    );
+    if (!validCurrent) {
       setPasswordError('Senha atual incorreta.');
       return;
     }
@@ -459,8 +463,9 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       return;
     }
 
-    updateAdminPassword(newPassword);
-    const updated = { ...settingsDraft, passwordHash: newPassword };
+    const newHash = await hashStaffPassword(newPassword);
+    updateAdminPassword(newHash);
+    const updated = { ...settingsDraft, passwordHash: newHash };
     setSettingsDraft(updated);
     const res = await onSaveAdminSettings(updated);
     setPasswordSuccess(true);
@@ -5183,77 +5188,139 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 />
               </div>
 
-              {/* Change Password Form */}
-              <div className="p-5 bg-slate-950/80 border border-slate-800 rounded-xl">
-                <div className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center gap-1.5 font-display">
-                  <Key className="w-4 h-4 text-cyan-400" />
-                  <span>Alterar Senha Mestra do Administrador</span>
-                </div>
+              {/* Master Admin Identity & Change Password Form */}
+              <div className="p-5 bg-slate-950/80 border border-slate-800 rounded-xl space-y-5">
+                <div>
+                  <div className="text-xs font-bold text-white uppercase tracking-wider mb-1 flex items-center gap-1.5 font-display">
+                    <Shield className="w-4 h-4 text-emerald-400" />
+                    <span>Identificação do Administrador Mestre (Obrigatório no Login)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-3">
+                    O acesso ao Modo Administrador exige sempre o preenchimento conjunto do <strong>Nome / Usuário</strong> e da <strong>Senha</strong>.
+                  </p>
 
-                <form onSubmit={handleChangePassword} className="space-y-3 max-w-md">
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Senha Atual:</label>
-                    <div className="relative">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Usuário / Login do Admin Mestre:
+                      </label>
                       <input
-                        type={showPasswords ? 'text' : 'password'}
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="Digite a senha atual..."
+                        type="text"
+                        value={settingsDraft.adminUsername ?? 'admin'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            adminUsername: e.target.value.replace(/\s+/g, '').slice(0, 60),
+                          }))
+                        }
+                        onBlur={() => {
+                          if (!settingsDraft.adminUsername?.trim()) {
+                            setSettingsDraft((prev) => ({ ...prev, adminUsername: 'admin' }));
+                          }
+                        }}
+                        placeholder="Ex: admin"
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Nome de Exibição do Administrador:
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.adminDisplayName || ''}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            adminDisplayName: e.target.value.slice(0, 80),
+                          }))
+                        }
+                        placeholder="Ex: Administrador Agimus"
                         className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowPasswords(!showPasswords)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
-                      >
-                        {showPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
                     </div>
                   </div>
+                </div>
 
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Nova Senha:</label>
-                    <input
-                      type={showPasswords ? 'text' : 'password'}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Mínimo 4 caracteres..."
-                      className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-                    />
+                <div className="border-t border-slate-800/80 pt-4">
+                  <div className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center gap-1.5 font-display">
+                    <Key className="w-4 h-4 text-cyan-400" />
+                    <span>Alterar Senha Mestra do Administrador</span>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Confirmar Nova Senha:</label>
-                    <input
-                      type={showPasswords ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repita a nova senha..."
-                      className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-                    />
-                  </div>
-
-                  {passwordError && (
-                    <div className="text-xs text-rose-400 flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      <span>{passwordError}</span>
+                  {(!adminSettings.passwordHash || adminSettings.passwordHash === 'admin123') && (
+                    <div className="mb-3 p-2.5 rounded-lg bg-amber-950/50 border border-amber-500/40 text-[11px] text-amber-200 flex items-center gap-2 max-w-md">
+                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>A senha inicial ainda está ativa. Recomendamos definir uma senha personalizada abaixo.</span>
                     </div>
                   )}
 
-                  {passwordSuccess && (
-                    <div className="text-xs text-emerald-400 flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Senha atualizada com sucesso!</span>
+                  <form onSubmit={handleChangePassword} className="space-y-3 max-w-md">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Senha Atual:</label>
+                      <div className="relative">
+                        <input
+                          type={showPasswords ? 'text' : 'password'}
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="Digite a senha atual..."
+                          className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPasswords(!showPasswords)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                        >
+                          {showPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
                     </div>
-                  )}
 
-                  <button
-                    type="submit"
-                    className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition"
-                  >
-                    Atualizar Senha Mestra
-                  </button>
-                </form>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Nova Senha:</label>
+                      <input
+                        type={showPasswords ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Mínimo 4 caracteres..."
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Confirmar Nova Senha:</label>
+                      <input
+                        type={showPasswords ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repita a nova senha..."
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    {passwordError && (
+                      <div className="text-xs text-rose-400 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>{passwordError}</span>
+                      </div>
+                    )}
+
+                    {passwordSuccess && (
+                      <div className="text-xs text-emerald-400 flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Senha atualizada com sucesso!</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition"
+                    >
+                      Atualizar Senha Mestra
+                    </button>
+                  </form>
+                </div>
               </div>
             </div>
           )}

@@ -162,6 +162,7 @@ export function subscribeToCloudSettings(
           const merged: AppAdminSettings = {
             ...DEFAULT_ADMIN_SETTINGS,
             ...cloudData,
+            adminUsername: (cloudData.adminUsername || DEFAULT_ADMIN_SETTINGS.adminUsername || 'admin').trim() || 'admin',
             endGameImage: {
               ...DEFAULT_ADMIN_SETTINGS.endGameImage,
               ...(cloudData.endGameImage || {}),
