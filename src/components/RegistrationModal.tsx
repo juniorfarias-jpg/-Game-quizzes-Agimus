@@ -63,7 +63,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [phone, setPhone] = useState('');
   const [company, setCompany] = useState('');
   const [cargo, setCargo] = useState('');
-  const [consentGiven, setConsentGiven] = useState(true);
+  const [consentGiven, setConsentGiven] = useState(config.defaultConsentChecked !== false);
   const [customValues, setCustomValues] = useState<Record<string, string | boolean>>({});
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -79,6 +79,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setErrorMsg('');
+      setConsentGiven(config.defaultConsentChecked !== false);
       const defaults: Record<string, string | boolean> = {};
       (config.customFields || []).forEach((f) => {
         if (f.type === 'checkbox') defaults[f.id] = false;
@@ -86,7 +87,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       });
       setCustomValues(defaults);
     }
-  }, [isOpen, config.customFields]);
+  }, [isOpen, config.customFields, config.defaultConsentChecked]);
 
   // Non-admins must strictly only see the participant form
   useEffect(() => {
@@ -363,52 +364,88 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         className="relative w-full max-w-xl bg-[#090d18] border-2 rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden"
         style={{ borderColor: `${branding.primaryColor}88` }}
       >
-        {/* Top Header with Company Branding */}
-        <div className="p-4 sm:p-5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            {logo.enabled && logo.logoUrl ? (
-              <img
-                src={logo.logoUrl}
-                alt={logo.companyName || 'Logo'}
-                className="h-10 max-w-[120px] object-contain rounded"
-              />
-            ) : (
-              <div 
-                className="w-10 h-10 rounded-xl flex items-center justify-center font-display font-black text-white shadow-md"
-                style={{ backgroundColor: branding.primaryColor }}
-              >
-                {logo.companyName ? logo.companyName.charAt(0) : 'A'}
-              </div>
-            )}
+        {/* Top Header with Configurable Branding */}
+        {config.showModalHeader !== false || isAdminLoggedIn ? (
+          <div className="p-4 sm:p-5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              {config.showHeaderLogo !== false &&
+                (logo.enabled && logo.logoUrl ? (
+                  <img
+                    src={logo.logoUrl}
+                    alt={logo.companyName || 'Logo'}
+                    className="h-10 max-w-[120px] object-contain rounded shrink-0"
+                  />
+                ) : (
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center font-display font-black text-white shadow-md shrink-0"
+                    style={{ backgroundColor: branding.primaryColor }}
+                  >
+                    {logo.companyName ? logo.companyName.charAt(0) : 'A'}
+                  </div>
+                ))}
 
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-display font-black text-white text-base tracking-wider">
-                  {logo.companyName || 'AGIMUS'}
-                </span>
-                <span 
-                  className="px-1.5 py-0.2 rounded text-[9px] font-mono-code font-bold uppercase"
-                  style={{ backgroundColor: `${branding.primaryColor}33`, color: branding.primaryColor }}
-                >
-                  {logo.subTitle || 'QUIOSQUE OFICIAL'}
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-400">
-                {activeTab === 'form' && 'Ficha de Inscrição do Participante'}
-                {activeTab === 'config' && 'Configurações dos Campos de Cadastro'}
-                {activeTab === 'leads' && `Lista de Inscritos (${registrations.length})`}
+              <div className="min-w-0">
+                {config.showHeaderCompanyText !== false && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-display font-black text-white text-base tracking-wider truncate">
+                      {config.headerTitle?.trim() || logo.companyName || 'AGIMUS'}
+                    </span>
+                    {(config.headerBadgeText !== undefined
+                      ? config.headerBadgeText.trim()
+                      : logo.subTitle || 'QUIOSQUE OFICIAL') && (
+                      <span
+                        className="px-1.5 py-0.2 rounded text-[9px] font-mono-code font-bold uppercase"
+                        style={{
+                          backgroundColor: `${branding.primaryColor}33`,
+                          color: branding.primaryColor,
+                        }}
+                      >
+                        {config.headerBadgeText !== undefined
+                          ? config.headerBadgeText.trim()
+                          : logo.subTitle || 'QUIOSQUE OFICIAL'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === 'form' &&
+                  (config.headerSubtitle !== undefined
+                    ? config.headerSubtitle.trim()
+                    : 'Ficha de Inscrição do Participante') && (
+                    <div className="text-[11px] text-slate-400">
+                      {config.headerSubtitle !== undefined
+                        ? config.headerSubtitle.trim()
+                        : 'Ficha de Inscrição do Participante'}
+                    </div>
+                  )}
+                {activeTab === 'config' && (
+                  <div className="text-[11px] text-slate-400">Configurações dos Campos de Cadastro</div>
+                )}
+                {activeTab === 'leads' && (
+                  <div className="text-[11px] text-slate-400">Lista de Inscritos ({registrations.length})</div>
+                )}
               </div>
             </div>
-          </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded-lg transition shrink-0"
-            title="Fechar"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded-lg transition shrink-0"
+              title="Fechar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="px-4 pt-3 flex justify-end">
+            <button
+              onClick={onClose}
+              className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded-lg transition shrink-0"
+              title="Fechar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Tab Selection (Admin-only: normal users only see the registration form) */}
         {isAdminLoggedIn && (
@@ -458,14 +495,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           {/* TAB 1: FORMULÁRIO DE INSCRIÇÃO DO JOGADOR */}
           {activeTab === 'form' && (
             <form onSubmit={handleFormSubmit} className="space-y-4">
-              <div className="mb-2">
-                <h3 className="text-base font-display font-black text-white">
-                  {config.title || 'Inscrição no Quiosque'}
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {config.description || 'Preencha seus dados para competir pelo placar do evento.'}
-                </p>
-              </div>
+              {config.showTitleAndDescription !== false &&
+                (Boolean(config.title?.trim()) || Boolean(config.description?.trim())) && (
+                  <div className="mb-2">
+                    {config.title?.trim() && (
+                      <h3 className="text-base font-display font-black text-white">
+                        {config.title}
+                      </h3>
+                    )}
+                    {config.description?.trim() && (
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        {config.description}
+                      </p>
+                    )}
+                  </div>
+                )}
 
               {errorMsg && (
                 <div className="p-2.5 bg-rose-950/80 border border-rose-800 rounded-xl text-xs text-rose-300">
@@ -610,14 +654,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <div className="pt-3">
                 <button
                   type="submit"
-                  className="w-full py-3 px-5 flex items-center justify-center gap-2 text-sm font-bold text-slate-950 rounded-xl transition shadow-lg active:scale-95"
+                  className="w-full py-3 px-5 flex items-center justify-center gap-2 text-sm font-bold rounded-xl transition shadow-lg active:scale-95"
                   style={{
-                    backgroundColor: branding.primaryColor,
-                    boxShadow: `0 0 20px ${branding.primaryColor}55`,
+                    backgroundColor: config.submitButtonColor?.trim() || branding.primaryColor,
+                    color: config.submitButtonTextColor?.trim() || '#020617',
+                    boxShadow: `0 0 20px ${(config.submitButtonColor?.trim() || branding.primaryColor)}55`,
                   }}
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  Iniciar Partida & Desafiar Reflexos!
+                  <span>{config.submitButtonText?.trim() || 'Iniciar Partida & Desafiar Reflexos!'}</span>
                 </button>
               </div>
             </form>
@@ -672,26 +717,146 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 />
               </div>
 
-              {/* Titles configuration */}
+              {/* Header, Titles & Button configuration */}
               <div className="space-y-3 p-4 bg-slate-950/70 border border-slate-800 rounded-xl">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Título do Formulário:</label>
-                  <input
-                    type="text"
-                    value={draftConfig.title}
-                    onChange={(e) => setDraftConfig({ ...draftConfig, title: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-                  />
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.showModalHeader !== false}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, showModalHeader: e.target.checked })}
+                      className="accent-cyan-400"
+                    />
+                    <span>Exibir Cabeçalho</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.showHeaderLogo !== false}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, showHeaderLogo: e.target.checked })}
+                      className="accent-cyan-400"
+                    />
+                    <span>Exibir Logo</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.showHeaderCompanyText !== false}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, showHeaderCompanyText: e.target.checked })}
+                      className="accent-cyan-400"
+                    />
+                    <span>Exibir Nome &amp; Selo</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.showTitleAndDescription !== false}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, showTitleAndDescription: e.target.checked })}
+                      className="accent-cyan-400"
+                    />
+                    <span>Exibir Título &amp; Descrição</span>
+                  </label>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Descrição / Instrução:</label>
-                  <input
-                    type="text"
-                    value={draftConfig.description}
-                    onChange={(e) => setDraftConfig({ ...draftConfig, description: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Nome no Cabeçalho:</label>
+                    <input
+                      type="text"
+                      value={draftConfig.headerTitle ?? ''}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, headerTitle: e.target.value })}
+                      placeholder={logo.companyName || 'AGIMUS'}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Selo / Tag (vazio oculta):</label>
+                    <input
+                      type="text"
+                      value={draftConfig.headerBadgeText ?? 'QUIOSQUE OFICIAL'}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, headerBadgeText: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Subtítulo do Topo:</label>
+                    <input
+                      type="text"
+                      value={draftConfig.headerSubtitle ?? 'Ficha de Inscrição do Participante'}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, headerSubtitle: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Título do Formulário:</label>
+                    <input
+                      type="text"
+                      value={draftConfig.title}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, title: e.target.value })}
+                      className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Descrição / Instrução:</label>
+                    <input
+                      type="text"
+                      value={draftConfig.description}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, description: e.target.value })}
+                      className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-1">
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Texto do Botão:</label>
+                    <input
+                      type="text"
+                      value={draftConfig.submitButtonText ?? 'Iniciar Partida & Desafiar Reflexos!'}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, submitButtonText: e.target.value })}
+                      className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Cor do Botão (vazio = padrão):</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={draftConfig.submitButtonColor || branding.primaryColor}
+                        onChange={(e) => setDraftConfig({ ...draftConfig, submitButtonColor: e.target.value })}
+                        className="w-7 h-7 rounded cursor-pointer border border-slate-700 bg-slate-900 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={draftConfig.submitButtonColor ?? ''}
+                        onChange={(e) => setDraftConfig({ ...draftConfig, submitButtonColor: e.target.value })}
+                        placeholder={branding.primaryColor}
+                        className="w-full px-2 py-1.5 text-xs font-mono-code bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Cor do Texto do Botão:</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={draftConfig.submitButtonTextColor || '#020617'}
+                        onChange={(e) => setDraftConfig({ ...draftConfig, submitButtonTextColor: e.target.value })}
+                        className="w-7 h-7 rounded cursor-pointer border border-slate-700 bg-slate-900 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={draftConfig.submitButtonTextColor ?? '#020617'}
+                        onChange={(e) => setDraftConfig({ ...draftConfig, submitButtonTextColor: e.target.value })}
+                        placeholder="#020617"
+                        className="w-full px-2 py-1.5 text-xs font-mono-code bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -834,15 +999,27 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 {/* Consent toggle */}
                 <div className="flex items-center justify-between py-1.5 text-xs">
                   <span className="text-slate-300">Consentimento RGPD / LGPD</span>
-                  <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={draftConfig.showConsent}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, showConsent: e.target.checked })}
-                      className="accent-cyan-400"
-                    />
-                    <span>Exibir</span>
-                  </label>
+                  <div className="flex items-center gap-4">
+                    <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draftConfig.showConsent}
+                        onChange={(e) => setDraftConfig({ ...draftConfig, showConsent: e.target.checked })}
+                        className="accent-cyan-400"
+                      />
+                      <span>Exibir</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={!draftConfig.showConsent}
+                        checked={draftConfig.defaultConsentChecked !== false}
+                        onChange={(e) => setDraftConfig({ ...draftConfig, defaultConsentChecked: e.target.checked })}
+                        className="accent-cyan-400"
+                      />
+                      <span>Marcado por padrão</span>
+                    </label>
+                  </div>
                 </div>
               </div>
 

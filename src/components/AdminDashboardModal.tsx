@@ -2573,45 +2573,249 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 )}
               </div>
 
-              {/* Form Texts & Consent */}
+              {/* Modal Header, Form Texts & Start Button */}
               <div className="p-4 bg-slate-950/80 border border-slate-800 rounded-xl space-y-4">
-                <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
-                  Textos do Formulário &amp; Consentimento
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
+                    Cabeçalho, Textos &amp; Botão da Ficha de Inscrição
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Configure ou oculte o cabeçalho superior (logo/nome/selo), o título, o consentimento e o botão de iniciar partida.
+                  </p>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                      Título do Formulário:
-                    </label>
+                {/* Visibility Checkboxes for Header & Title Block */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                  <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 cursor-pointer">
+                    <span className="text-slate-200">Exibir Cabeçalho do Topo</span>
                     <input
-                      type="text"
-                      value={settingsDraft.registration.title}
+                      type="checkbox"
+                      checked={settingsDraft.registration.showModalHeader !== false}
                       onChange={(e) =>
                         setSettingsDraft((prev) => ({
                           ...prev,
-                          registration: { ...prev.registration, title: e.target.value },
+                          registration: { ...prev.registration, showModalHeader: e.target.checked },
                         }))
                       }
+                      className="w-4 h-4 accent-cyan-400 cursor-pointer shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 cursor-pointer">
+                    <span className="text-slate-200">Exibir Logo no Topo</span>
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.registration.showHeaderLogo !== false}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          registration: { ...prev.registration, showHeaderLogo: e.target.checked },
+                        }))
+                      }
+                      className="w-4 h-4 accent-cyan-400 cursor-pointer shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 cursor-pointer">
+                    <span className="text-slate-200">Exibir Nome &amp; Selo</span>
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.registration.showHeaderCompanyText !== false}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          registration: { ...prev.registration, showHeaderCompanyText: e.target.checked },
+                        }))
+                      }
+                      className="w-4 h-4 accent-cyan-400 cursor-pointer shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 cursor-pointer">
+                    <span className="text-slate-200">Exibir Título &amp; Descrição</span>
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.registration.showTitleAndDescription !== false}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          registration: { ...prev.registration, showTitleAndDescription: e.target.checked },
+                        }))
+                      }
+                      className="w-4 h-4 accent-cyan-400 cursor-pointer shrink-0"
+                    />
+                  </label>
+                </div>
+
+                {/* Header Texts */}
+                {settingsDraft.registration.showModalHeader !== false && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-800/80">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Nome no Topo (vazio = Nome da Empresa):
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.headerTitle ?? ''}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, headerTitle: e.target.value },
+                          }))
+                        }
+                        placeholder={settingsDraft.logo.companyName || 'AGIMUS'}
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Selo / Tag (deixe vazio para ocultar):
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.headerBadgeText ?? 'QUIOSQUE OFICIAL'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, headerBadgeText: e.target.value },
+                          }))
+                        }
+                        placeholder="Ex: QUIOSQUE OFICIAL"
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Subtítulo do Topo (vazio para ocultar):
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.headerSubtitle ?? 'Ficha de Inscrição do Participante'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, headerSubtitle: e.target.value },
+                          }))
+                        }
+                        placeholder="Ex: Ficha de Inscrição do Participante"
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Title & Description */}
+                {settingsDraft.registration.showTitleAndDescription !== false && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Título do Formulário:
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.title}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, title: e.target.value },
+                          }))
+                        }
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Subtítulo / Instrução:
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.description}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, description: e.target.value },
+                          }))
+                        }
+                        className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Submit Button Customization */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-800/80">
+                  <div className="sm:col-span-1">
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                      Texto do Botão de Iniciar:
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.registration.submitButtonText ?? 'Iniciar Partida & Desafiar Reflexos!'}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          registration: { ...prev.registration, submitButtonText: e.target.value },
+                        }))
+                      }
+                      placeholder="Iniciar Partida & Desafiar Reflexos!"
                       className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                      Subtítulo / Instrução:
+                      Cor do Botão (opcional):
                     </label>
-                    <input
-                      type="text"
-                      value={settingsDraft.registration.description}
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={
+                          settingsDraft.registration.submitButtonColor?.trim() ||
+                          settingsDraft.branding.primaryColor
+                        }
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, submitButtonColor: e.target.value },
+                          }))
+                        }
+                        className="w-8 h-8 rounded cursor-pointer bg-transparent border-0 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={settingsDraft.registration.submitButtonColor ?? ''}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            registration: { ...prev.registration, submitButtonColor: e.target.value },
+                          }))
+                        }
+                        placeholder="Padrão (Cor Primária)"
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                      Cor do Texto do Botão:
+                    </label>
+                    <select
+                      value={settingsDraft.registration.submitButtonTextColor || '#020617'}
                       onChange={(e) =>
                         setSettingsDraft((prev) => ({
                           ...prev,
-                          registration: { ...prev.registration, description: e.target.value },
+                          registration: { ...prev.registration, submitButtonTextColor: e.target.value },
                         }))
                       }
                       className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-                    />
+                    >
+                      <option value="#020617">Escuro (Preto)</option>
+                      <option value="#ffffff">Claro (Branco)</option>
+                    </select>
                   </div>
                 </div>
 
@@ -2815,24 +3019,41 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Consent toggle + text */}
+                  {/* Consent toggle + default + text */}
                   <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-slate-300">Caixa de Consentimento RGPD / LGPD</span>
-                      <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settingsDraft.registration.showConsent}
-                          onChange={(e) =>
-                            setSettingsDraft((prev) => ({
-                              ...prev,
-                              registration: { ...prev.registration, showConsent: e.target.checked },
-                            }))
-                          }
-                          className="accent-cyan-400"
-                        />
-                        <span>Exibir</span>
-                      </label>
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={settingsDraft.registration.showConsent}
+                            onChange={(e) =>
+                              setSettingsDraft((prev) => ({
+                                ...prev,
+                                registration: { ...prev.registration, showConsent: e.target.checked },
+                              }))
+                            }
+                            className="accent-cyan-400"
+                          />
+                          <span>Exibir</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={!settingsDraft.registration.showConsent}
+                            checked={settingsDraft.registration.defaultConsentChecked !== false}
+                            onChange={(e) =>
+                              setSettingsDraft((prev) => ({
+                                ...prev,
+                                registration: { ...prev.registration, defaultConsentChecked: e.target.checked },
+                              }))
+                            }
+                            className="accent-cyan-400"
+                          />
+                          <span>Marcado por padrão</span>
+                        </label>
+                      </div>
                     </div>
                     {settingsDraft.registration.showConsent && (
                       <textarea

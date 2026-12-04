@@ -89,6 +89,13 @@ export interface CustomRegistrationField {
 export interface RegistrationFormConfig {
   enabled: boolean; // require registration before playing
   captureFrequency?: 'once_per_session' | 'every_game';
+  showModalHeader?: boolean;
+  showHeaderLogo?: boolean;
+  showHeaderCompanyText?: boolean;
+  headerTitle?: string;
+  headerBadgeText?: string;
+  headerSubtitle?: string;
+  showTitleAndDescription?: boolean;
   showName?: boolean;
   requireName: boolean;
   nameLabel?: string;
@@ -101,9 +108,13 @@ export interface RegistrationFormConfig {
   showCargo: boolean;
   requireCargo: boolean;
   showConsent: boolean;
+  defaultConsentChecked?: boolean;
   title: string;
   description: string;
   consentText: string;
+  submitButtonText?: string;
+  submitButtonColor?: string;
+  submitButtonTextColor?: string;
   customFields?: CustomRegistrationField[];
 }
 
