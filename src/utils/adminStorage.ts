@@ -36,8 +36,8 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
   uiCustomization: {
     appTitle: 'Kiosk Game Agimus - Arena de Reação Rápida',
     screenOrientation: 'vertical',
-    watermarkEnabled: true,
-    watermarkUseCompanyLogo: true,
+    watermarkEnabled: false,
+    watermarkUseCompanyLogo: false,
     watermarkUrl: '',
     watermarkOpacity: 0.08,
     showNavbar: true,

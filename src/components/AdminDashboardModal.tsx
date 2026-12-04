@@ -228,8 +228,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       },
       uiCustomization: {
         ...prev.uiCustomization,
-        watermarkEnabled: true,
-        watermarkUseCompanyLogo: true,
+        watermarkEnabled: false,
+        watermarkUseCompanyLogo: false,
         watermarkOpacity: 0.08,
         showNavbar: true,
         minimalNavbar: true,
@@ -450,8 +450,12 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             enabled: true,
             logoUrl: result,
           },
+          uiCustomization: {
+            ...prev.uiCustomization,
+            watermarkUseCompanyLogo: false,
+          },
         }));
-        showToast('Logotipo da empresa carregado!');
+        showToast('Logotipo do cabeçalho carregado!');
       }
     };
     reader.readAsDataURL(file);
@@ -468,9 +472,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           enabled: true,
           logoUrl: logoUrlInput.trim(),
         },
+        uiCustomization: {
+          ...prev.uiCustomization,
+          watermarkUseCompanyLogo: false,
+        },
       }));
       setLogoUrlInput('');
-      showToast('URL do Logotipo aplicada!');
+      showToast('URL do logotipo do cabeçalho aplicada!');
     } catch {
       showToast('URL do Logotipo inválida.');
     }
@@ -1364,17 +1372,22 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 )}
               </div>
 
-              {/* COMPANY LOGO SECTION */}
+              {/* COMPANY LOGO SECTION (HEADER ONLY) */}
               <div className="p-5 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Building className="w-4 h-4 text-cyan-400" />
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
-                      Logotipo da Empresa & Marca no Topo
-                    </h4>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Building className="w-4 h-4 text-cyan-400" />
+                      <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
+                        Logotipo do Cabeçalho (Barra Superior)
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Exibido apenas no cabeçalho superior (não aparece no fundo de tela). O fundo de tela e a marca d&apos;água são configurados separadamente.
+                    </p>
                   </div>
 
-                  <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 shrink-0">
                     <span>Exibir Logo no Cabeçalho:</span>
                     <input
                       type="checkbox"
@@ -1774,15 +1787,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 </div>
               </div>
 
-              {/* Background Watermark */}
+              {/* Background Watermark (Independent from Header Logo) */}
               <div className="p-5 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <div>
                     <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display">
-                      Marca d&apos;Água Gigante no Fundo da Página
+                      Marca d&apos;Água no Fundo da Tela (Independente do Cabeçalho)
                     </h4>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Exibe o logotipo da empresa (ou outra imagem) centralizado e translúcido atrás de toda a tela.
+                      Exibe uma imagem exclusiva e translúcida atrás da página. Configurada separadamente do logotipo do cabeçalho.
                     </p>
                   </div>
                   <input
@@ -1791,106 +1804,140 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     onChange={(e) =>
                       setSettingsDraft((prev) => ({
                         ...prev,
-                        uiCustomization: { ...prev.uiCustomization, watermarkEnabled: e.target.checked },
+                        uiCustomization: {
+                          ...prev.uiCustomization,
+                          watermarkEnabled: e.target.checked,
+                          watermarkUseCompanyLogo: false,
+                        },
                       }))
                     }
-                    className="w-5 h-5 accent-cyan-400 cursor-pointer"
+                    className="w-5 h-5 accent-cyan-400 cursor-pointer shrink-0"
                   />
                 </div>
 
                 {settingsDraft.uiCustomization?.watermarkEnabled && (
-                  <div className="space-y-3 pt-2 border-t border-slate-800">
+                  <div className="space-y-3 pt-3 border-t border-slate-800">
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                      <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settingsDraft.uiCustomization?.watermarkUseCompanyLogo !== false}
-                          onChange={(e) =>
-                            setSettingsDraft((prev) => ({
-                              ...prev,
-                              uiCustomization: {
-                                ...prev.uiCustomization,
-                                watermarkUseCompanyLogo: e.target.checked,
-                              },
-                            }))
-                          }
-                          className="accent-cyan-400"
-                        />
-                        <span>Usar o mesmo Logotipo configurado em &quot;Cores & Logotipo&quot;</span>
-                      </label>
-
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-400">
-                          Opacidade: {Math.round((settingsDraft.uiCustomization?.watermarkOpacity ?? 0.08) * 100)}%
-                        </span>
-                        <input
-                          type="range"
-                          min={2}
-                          max={35}
-                          value={Math.round((settingsDraft.uiCustomization?.watermarkOpacity ?? 0.08) * 100)}
-                          onChange={(e) =>
-                            setSettingsDraft((prev) => ({
-                              ...prev,
-                              uiCustomization: {
-                                ...prev.uiCustomization,
-                                watermarkOpacity: Number(e.target.value) / 100,
-                              },
-                            }))
-                          }
-                          className="w-28 accent-cyan-400"
-                        />
-                      </div>
-                    </div>
-
-                    {settingsDraft.uiCustomization?.watermarkUseCompanyLogo === false && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <input
-                            ref={watermarkInputRef}
-                            type="file"
-                            accept="image/*"
-                            onChange={handleWatermarkUpload}
-                            className="hidden"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => watermarkInputRef.current?.click()}
-                            className="w-full py-2 px-3 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg flex items-center justify-center gap-1.5 transition"
-                          >
-                            <Upload className="w-3.5 h-3.5 text-cyan-400" />
-                            <span>Carregar Imagem para Marca d&apos;Água</span>
-                          </button>
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 bg-slate-950 border border-slate-700 rounded-lg flex items-center justify-center p-1 overflow-hidden">
+                          {settingsDraft.uiCustomization?.watermarkUrl ? (
+                            <img
+                              src={settingsDraft.uiCustomization.watermarkUrl}
+                              alt="Prévia Marca d'Água"
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[9px] text-slate-500 font-mono-code text-center">
+                              Vazio
+                            </span>
+                          )}
                         </div>
+                        <div>
+                          <div className="text-xs font-semibold text-white">
+                            Imagem da Marca d&apos;Água de Fundo
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {settingsDraft.uiCustomization?.watermarkUrl
+                              ? 'Imagem exclusiva de fundo carregada'
+                              : 'Nenhuma imagem de fundo selecionada'}
+                          </div>
+                        </div>
+                      </div>
 
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={watermarkUrlInput}
-                            onChange={(e) => setWatermarkUrlInput(e.target.value)}
-                            placeholder="Ou cole a URL da imagem de fundo..."
-                            className="flex-1 px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
-                          />
+                      <div className="flex items-center gap-3">
+                        {settingsDraft.uiCustomization?.watermarkUrl && (
                           <button
                             type="button"
-                            onClick={() => {
-                              if (!watermarkUrlInput.trim()) return;
+                            onClick={() =>
                               setSettingsDraft((prev) => ({
                                 ...prev,
                                 uiCustomization: {
                                   ...prev.uiCustomization,
-                                  watermarkUrl: watermarkUrlInput.trim(),
+                                  watermarkUrl: '',
+                                  watermarkUseCompanyLogo: false,
                                 },
-                              }));
-                              setWatermarkUrlInput('');
-                              showToast('URL da marca d\'água aplicada!');
-                            }}
-                            className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition"
+                              }))
+                            }
+                            className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
                           >
-                            Aplicar
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remover</span>
                           </button>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-slate-400">
+                            Opacidade: {Math.round((settingsDraft.uiCustomization?.watermarkOpacity ?? 0.08) * 100)}%
+                          </span>
+                          <input
+                            type="range"
+                            min={2}
+                            max={35}
+                            value={Math.round((settingsDraft.uiCustomization?.watermarkOpacity ?? 0.08) * 100)}
+                            onChange={(e) =>
+                              setSettingsDraft((prev) => ({
+                                ...prev,
+                                uiCustomization: {
+                                  ...prev.uiCustomization,
+                                  watermarkOpacity: Number(e.target.value) / 100,
+                                },
+                              }))
+                            }
+                            className="w-28 accent-cyan-400"
+                          />
                         </div>
                       </div>
-                    )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <input
+                          ref={watermarkInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleWatermarkUpload}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => watermarkInputRef.current?.click()}
+                          className="w-full py-2 px-3 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Carregar Imagem para Fundo (Marca d&apos;Água)</span>
+                        </button>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={watermarkUrlInput}
+                          onChange={(e) => setWatermarkUrlInput(e.target.value)}
+                          placeholder="Ou cole a URL da imagem de fundo..."
+                          className="flex-1 px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!watermarkUrlInput.trim()) return;
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              uiCustomization: {
+                                ...prev.uiCustomization,
+                                watermarkEnabled: true,
+                                watermarkUseCompanyLogo: false,
+                                watermarkUrl: watermarkUrlInput.trim(),
+                              },
+                            }));
+                            setWatermarkUrlInput('');
+                            showToast('URL da marca d\'água de fundo aplicada!');
+                          }}
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition"
+                        >
+                          Aplicar
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

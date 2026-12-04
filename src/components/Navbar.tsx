@@ -129,7 +129,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <img
                 src={logo.logoUrl}
                 alt={logo.companyName || 'Logo'}
-                className="h-8 sm:h-9 max-w-[115px] sm:max-w-[180px] object-contain rounded-lg p-0.5 group-hover:scale-105 transition-transform"
+                className="h-9 sm:h-11 max-w-[150px] sm:max-w-[220px] object-contain rounded-lg p-0.5 group-hover:scale-105 transition-transform"
               />
               {!isMinimal && (
                 <div className="hidden sm:block">

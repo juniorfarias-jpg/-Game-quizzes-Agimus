@@ -594,10 +594,8 @@ export default function App() {
     handleSaveAdminSettings(updated);
   };
   const watermarkImage =
-    uiCustom?.watermarkEnabled
-      ? uiCustom.watermarkUseCompanyLogo
-        ? adminSettings.logo.logoUrl
-        : uiCustom.watermarkUrl
+    uiCustom?.watermarkEnabled && uiCustom?.watermarkUrl
+      ? uiCustom.watermarkUrl
       : '';
 
   return (
