@@ -20,6 +20,7 @@ import {
   VolumeX,
   Volume2,
   Eye,
+  FolderOpen,
 } from 'lucide-react';
 
 interface IdleSlideshowTabProps {
@@ -28,6 +29,16 @@ interface IdleSlideshowTabProps {
   onChange: (next: IdleSlideshowConfig) => void;
   onPreviewNow?: () => void;
   onNotify?: (msg: string) => void;
+}
+
+function isVideoFile(file: File): boolean {
+  if (file.type.startsWith('video/')) return true;
+  return /\.(mp4|webm|mov|ogg|ogv|m4v)$/i.test(file.name);
+}
+
+function isImageFile(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i.test(file.name);
 }
 
 const SlideThumbnail: React.FC<{ slide: IdleSlideItem }> = ({ slide }) => {
@@ -66,7 +77,12 @@ const SlideThumbnail: React.FC<{ slide: IdleSlideItem }> = ({ slide }) => {
     );
   }
 
-  if (slide.type === 'video' && thumbSrc && !thumbSrc.includes('youtube.com') && !thumbSrc.includes('youtu.be')) {
+  if (
+    slide.type === 'video' &&
+    thumbSrc &&
+    !thumbSrc.includes('youtube.com') &&
+    !thumbSrc.includes('youtu.be')
+  ) {
     return (
       <video
         src={thumbSrc}
@@ -93,15 +109,17 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
   onPreviewNow,
   onNotify,
 }) => {
-  const [newType, setNewType] = useState<IdleSlideMediaType>('image');
+  const [urlType, setUrlType] = useState<IdleSlideMediaType>('image');
   const [newUrl, setNewUrl] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newSubtitle, setNewSubtitle] = useState('');
   const [newDuration, setNewDuration] = useState<number>(config.defaultSlideDurationSec || 6);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
 
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
+  const unifiedFileInputRef = useRef<HTMLInputElement>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement>(null);
+  const [replacingSlideId, setReplacingSlideId] = useState<string | null>(null);
 
   const slides = config.slides || [];
   const activeCount = slides.filter((s) => s.active && (s.url?.trim() || s.localMediaId)).length;
@@ -116,26 +134,47 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
     });
   };
 
-  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const processComputerFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
     setIsUploading(true);
     try {
       const added: IdleSlideItem[] = [];
+      let imageCount = 0;
+      let videoCount = 0;
+
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await compressImageToDataUrl(file);
-        added.push({
-          id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${i}`,
-          type: 'image',
-          url: dataUrl,
-          title: newTitle.trim() || '',
-          subtitle: newSubtitle.trim() || '',
-          durationSec: Math.max(2, newDuration || config.defaultSlideDurationSec || 6),
-          active: true,
-        });
+
+        if (isVideoFile(file)) {
+          const localMediaId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${i}`;
+          await saveLocalMediaBlob(localMediaId, file);
+          added.push({
+            id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${i}`,
+            type: 'video',
+            url: `idb://${localMediaId}`,
+            localMediaId,
+            title: newTitle.trim() || '',
+            subtitle: newSubtitle.trim() || '',
+            active: true,
+          });
+          videoCount++;
+        } else if (isImageFile(file)) {
+          const dataUrl = await compressImageToDataUrl(file);
+          added.push({
+            id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${i}`,
+            type: 'image',
+            url: dataUrl,
+            title: newTitle.trim() || '',
+            subtitle: newSubtitle.trim() || '',
+            durationSec: Math.max(2, newDuration || config.defaultSlideDurationSec || 6),
+            active: true,
+          });
+          imageCount++;
+        }
       }
+
       if (added.length > 0) {
         onChange({
           ...config,
@@ -144,50 +183,63 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
         });
         setNewTitle('');
         setNewSubtitle('');
-        onNotify?.(`${added.length} imagem(ns) adicionada(s) ao slide de espera!`);
+        const parts: string[] = [];
+        if (imageCount > 0) parts.push(`${imageCount} imagem(ns)`);
+        if (videoCount > 0) parts.push(`${videoCount} vídeo(s)`);
+        onNotify?.(`${parts.join(' e ')} carregado(s) do computador para o slide!`);
       } else {
-        onNotify?.('Selecione arquivos de imagem válidos (PNG, JPG, WebP).');
+        onNotify?.('Formato não suportado. Selecione imagens (PNG, JPG, WebP) ou vídeos (MP4, WebM, MOV).');
       }
+    } catch {
+      onNotify?.('Erro ao processar ficheiro selecionado do computador.');
     } finally {
       setIsUploading(false);
-      if (imageInputRef.current) imageInputRef.current.value = '';
+      if (unifiedFileInputRef.current) unifiedFileInputRef.current.value = '';
     }
   };
 
-  const handleUploadVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReplaceSlideFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('video/')) {
-      onNotify?.('Selecione um arquivo de vídeo válido (MP4, WebM, MOV).');
-      return;
-    }
+    const targetId = replacingSlideId;
+    setReplacingSlideId(null);
+    if (replaceFileInputRef.current) replaceFileInputRef.current.value = '';
+    if (!file || !targetId) return;
+
+    const existingSlide = slides.find((s) => s.id === targetId);
+    if (!existingSlide) return;
 
     setIsUploading(true);
     try {
-      const localMediaId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      await saveLocalMediaBlob(localMediaId, file);
-      const slide: IdleSlideItem = {
-        id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        type: 'video',
-        url: `idb://${localMediaId}`,
-        localMediaId,
-        title: newTitle.trim() || '',
-        subtitle: newSubtitle.trim() || '',
-        active: true,
-      };
-      onChange({
-        ...config,
-        enabled: true,
-        slides: [...slides, slide],
-      });
-      setNewTitle('');
-      setNewSubtitle('');
-      onNotify?.(`Vídeo "${file.name}" salvo localmente e adicionado ao slide!`);
-    } catch {
-      onNotify?.('Não foi possível salvar o vídeo localmente neste navegador.');
+      if (isVideoFile(file)) {
+        if (existingSlide.localMediaId) {
+          await deleteLocalMediaBlob(existingSlide.localMediaId);
+        }
+        const localMediaId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await saveLocalMediaBlob(localMediaId, file);
+        handleUpdateSlide(targetId, {
+          type: 'video',
+          url: `idb://${localMediaId}`,
+          localMediaId,
+          durationSec: undefined,
+        });
+        onNotify?.(`Vídeo "${file.name}" carregado do computador!`);
+      } else if (isImageFile(file)) {
+        if (existingSlide.localMediaId) {
+          await deleteLocalMediaBlob(existingSlide.localMediaId);
+        }
+        const dataUrl = await compressImageToDataUrl(file);
+        handleUpdateSlide(targetId, {
+          type: 'image',
+          url: dataUrl,
+          localMediaId: undefined,
+          durationSec: existingSlide.durationSec || config.defaultSlideDurationSec || 6,
+        });
+        onNotify?.(`Imagem "${file.name}" carregada do computador!`);
+      } else {
+        onNotify?.('Formato inválido. Escolha uma imagem ou vídeo.');
+      }
     } finally {
       setIsUploading(false);
-      if (videoInputRef.current) videoInputRef.current.value = '';
     }
   };
 
@@ -206,14 +258,13 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
 
     const slide: IdleSlideItem = {
       id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      type: newType,
+      type: urlType,
       url: trimmed,
       title: newTitle.trim() || '',
       subtitle: newSubtitle.trim() || '',
-      durationSec:
-        newType === 'image'
-          ? Math.max(2, newDuration || config.defaultSlideDurationSec || 6)
-          : undefined,
+      ...(urlType === 'image'
+        ? { durationSec: Math.max(2, newDuration || config.defaultSlideDurationSec || 6) }
+        : {}),
       active: true,
     };
 
@@ -226,14 +277,23 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
     setNewTitle('');
     setNewSubtitle('');
     onNotify?.(
-      `${newType === 'image' ? 'Imagem' : 'Vídeo'} adicionado ao slide de espera!`
+      `${urlType === 'image' ? 'Imagem' : 'Vídeo'} adicionado ao slide de espera!`
     );
   };
 
   const handleUpdateSlide = (id: string, patch: Partial<IdleSlideItem>) => {
     onChange({
       ...config,
-      slides: slides.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      slides: slides.map((s) => {
+        if (s.id !== id) return s;
+        const merged: Record<string, unknown> = { ...s, ...patch };
+        for (const key of Object.keys(merged)) {
+          if (merged[key] === undefined) {
+            delete merged[key];
+          }
+        }
+        return merged as unknown as IdleSlideItem;
+      }),
     });
   };
 
@@ -262,6 +322,15 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Hidden input for replacing media on an existing slide */}
+      <input
+        ref={replaceFileInputRef}
+        type="file"
+        accept="image/*,video/*,.mp4,.webm,.mov,.ogg,.m4v"
+        onChange={handleReplaceSlideFile}
+        className="hidden"
+      />
+
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -430,40 +499,11 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
         </div>
       </div>
 
-      {/* Add New Slide Builder */}
+      {/* Add New Slide Builder: Direct File Upload + Optional URL */}
       <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
-            <Plus className="w-4 h-4 text-emerald-400" />
-            <span>Adicionar Imagem ou Vídeo ao Slide</span>
-          </div>
-
-          <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setNewType('image')}
-              className={`px-3 py-1 text-xs font-bold rounded-lg flex items-center gap-1.5 transition ${
-                newType === 'image'
-                  ? 'bg-cyan-500 text-slate-950'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Imagem</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setNewType('video')}
-              className={`px-3 py-1 text-xs font-bold rounded-lg flex items-center gap-1.5 transition ${
-                newType === 'video'
-                  ? 'bg-purple-500 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Film className="w-3.5 h-3.5" />
-              <span>Vídeo</span>
-            </button>
-          </div>
+        <div className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
+          <Plus className="w-4 h-4 text-emerald-400" />
+          <span>Adicionar Imagem ou Vídeo ao Slide</span>
         </div>
 
         {/* Optional Metadata */}
@@ -492,112 +532,140 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
             />
           </div>
 
-          {newType === 'image' && (
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Tempo deste slide (seg):</label>
-              <input
-                type="number"
-                min={2}
-                max={120}
-                value={newDuration}
-                onChange={(e) => setNewDuration(Math.max(2, Number(e.target.value) || 6))}
-                className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white font-mono-code"
-              />
-            </div>
-          )}
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">Duração padrão imagem (seg):</label>
+            <input
+              type="number"
+              min={2}
+              max={120}
+              value={newDuration}
+              onChange={(e) => setNewDuration(Math.max(2, Number(e.target.value) || 6))}
+              className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white font-mono-code"
+            />
+          </div>
         </div>
 
-        {/* Upload or URL */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl space-y-2">
-            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <Upload className="w-3.5 h-3.5 text-cyan-400" />
-              <span>
-                {newType === 'image'
-                  ? 'Carregar Imagem(ns) do Computador'
-                  : 'Carregar Vídeo do Computador (MP4 / WebM)'}
-              </span>
-            </div>
+        {/* Direct Computer File Picker / Dropzone */}
+        <input
+          ref={unifiedFileInputRef}
+          type="file"
+          accept="image/*,video/*,.mp4,.webm,.mov,.ogg,.m4v"
+          multiple
+          onChange={(e) => {
+            if (e.target.files) processComputerFiles(e.target.files);
+          }}
+          className="hidden"
+        />
 
-            {newType === 'image' ? (
-              <>
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleUploadImage}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={isUploading}
-                  onClick={() => imageInputRef.current?.click()}
-                  className="w-full py-2 px-4 text-xs font-bold text-white bg-cyan-600 hover:bg-cyan-500 rounded-xl transition disabled:opacity-50"
-                >
-                  {isUploading ? 'Processando...' : 'Selecionar Imagem(ns)'}
-                </button>
-              </>
-            ) : (
-              <>
-                <input
-                  ref={videoInputRef}
-                  type="file"
-                  accept="video/mp4,video/webm,video/ogg,video/*"
-                  onChange={handleUploadVideo}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={isUploading}
-                  onClick={() => videoInputRef.current?.click()}
-                  className="w-full py-2 px-4 text-xs font-bold text-white bg-purple-600 hover:bg-purple-500 rounded-xl transition disabled:opacity-50"
-                >
-                  {isUploading ? 'Salvando vídeo...' : 'Selecionar Arquivo de Vídeo'}
-                </button>
-                <p className="text-[10px] text-slate-400">
-                  Vídeos enviados do computador ficam salvos localmente neste quiosque. Para sincronizar em vários ecrãs, use uma URL direta abaixo.
-                </p>
-              </>
-            )}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDraggingOver(true);
+          }}
+          onDragLeave={() => setIsDraggingOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDraggingOver(false);
+            if (e.dataTransfer.files) processComputerFiles(e.dataTransfer.files);
+          }}
+          onClick={() => !isUploading && unifiedFileInputRef.current?.click()}
+          className={`p-5 rounded-2xl border-2 border-dashed cursor-pointer transition flex flex-col items-center justify-center text-center gap-2 ${
+            isDraggingOver
+              ? 'border-cyan-400 bg-cyan-950/40 scale-[1.01]'
+              : 'border-cyan-500/40 bg-slate-950/75 hover:border-cyan-400 hover:bg-slate-950'
+          }`}
+        >
+          <div
+            className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-950 shadow-lg"
+            style={{ backgroundColor: primaryColor }}
+          >
+            <FolderOpen className="w-5 h-5" />
           </div>
+          <div className="text-xs sm:text-sm font-bold text-white">
+            {isUploading
+              ? 'A carregar ficheiro(s) do computador...'
+              : 'Carregar Ficheiro(s) Diretamente do Computador'}
+          </div>
+          <p className="text-[11px] text-slate-400 max-w-md">
+            Clique aqui ou arraste imagens (<span className="text-slate-200">PNG, JPG, WebP, GIF</span>) ou vídeos (<span className="text-slate-200">MP4, WebM, MOV</span>). Pode selecionar vários ficheiros de uma só vez.
+          </p>
+          <button
+            type="button"
+            disabled={isUploading}
+            onClick={(e) => {
+              e.stopPropagation();
+              unifiedFileInputRef.current?.click();
+            }}
+            className="mt-1 px-4 py-2 text-xs font-bold text-slate-950 rounded-xl flex items-center gap-1.5 transition shadow active:scale-95 disabled:opacity-50"
+            style={{ backgroundColor: primaryColor }}
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>{isUploading ? 'Processando...' : 'Escolher Imagem ou Vídeo do Computador'}</span>
+          </button>
+        </div>
 
-          <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl space-y-2">
+        {/* Optional URL Addition */}
+        <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold text-white flex items-center gap-1.5">
               <LinkIcon className="w-3.5 h-3.5 text-purple-400" />
-              <span>
-                {newType === 'image'
-                  ? 'Ou Adicionar Imagem por Link (URL)'
-                  : 'Ou Adicionar Vídeo por URL (MP4 / WebM / YouTube)'}
-              </span>
+              <span>Ou Adicionar por Link (URL da Web / YouTube)</span>
             </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={newUrl}
-                onChange={(e) => setNewUrl(e.target.value)}
-                placeholder={
-                  newType === 'image'
-                    ? 'https://exemplo.com/banner.jpg'
-                    : 'https://exemplo.com/video.mp4 ou link YouTube'
-                }
-                className="flex-1 px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-              />
+
+            <div className="flex items-center gap-1 p-0.5 bg-slate-900 border border-slate-800 rounded-lg">
               <button
                 type="button"
-                onClick={handleAddByUrl}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition shrink-0"
+                onClick={() => setUrlType('image')}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md flex items-center gap-1 transition ${
+                  urlType === 'image'
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
               >
-                Adicionar
+                <ImageIcon className="w-3 h-3" />
+                <span>Imagem</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUrlType('video')}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md flex items-center gap-1 transition ${
+                  urlType === 'video'
+                    ? 'bg-purple-500 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Film className="w-3 h-3" />
+                <span>Vídeo</span>
               </button>
             </div>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newUrl}
+              onChange={(e) => setNewUrl(e.target.value)}
+              placeholder={
+                urlType === 'image'
+                  ? 'https://exemplo.com/banner.jpg'
+                  : 'https://exemplo.com/video.mp4 ou link YouTube'
+              }
+              className="flex-1 px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
+            />
+            <button
+              type="button"
+              onClick={handleAddByUrl}
+              className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition shrink-0"
+            >
+              Adicionar URL
+            </button>
           </div>
         </div>
       </div>
 
       {/* Playlist Queue */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-bold text-white uppercase tracking-wider font-display">
             Sequência de Slides Configurados ({slides.length})
           </div>
@@ -615,7 +683,7 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
               Nenhum slide de imagem ou vídeo adicionado ainda.
             </div>
             <div className="text-[11px]">
-              Adicione imagens ou vídeos acima para que entrem automaticamente quando o quiosque ficar ocioso.
+              Carregue imagens ou vídeos do seu computador acima para que entrem automaticamente quando o quiosque ficar ocioso.
             </div>
           </div>
         ) : (
@@ -648,7 +716,11 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                       {slide.type === 'video' ? 'VÍDEO' : 'IMAGEM'}
                     </span>
                     <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[260px]">
-                      {slide.localMediaId ? 'Vídeo Local (Dispositivo)' : slide.url}
+                      {slide.localMediaId
+                        ? 'Vídeo do Computador (Salvo no Dispositivo)'
+                        : slide.url.startsWith('data:')
+                        ? 'Imagem do Computador'
+                        : slide.url}
                     </span>
                   </div>
 
@@ -675,7 +747,10 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                         type="number"
                         min={0}
                         max={300}
-                        value={slide.durationSec ?? (slide.type === 'image' ? config.defaultSlideDurationSec : 0)}
+                        value={
+                          slide.durationSec ??
+                          (slide.type === 'image' ? config.defaultSlideDurationSec : 0)
+                        }
                         onChange={(e) => {
                           const val = Math.max(0, Number(e.target.value) || 0);
                           handleUpdateSlide(slide.id, { durationSec: val || undefined });
@@ -691,8 +766,21 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-1.5 shrink-0">
-                  <label className="flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer mr-1">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplacingSlideId(slide.id);
+                      replaceFileInputRef.current?.click();
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg flex items-center gap-1 transition"
+                    title="Substituir este slide por um ficheiro do computador"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Trocar Ficheiro</span>
+                  </button>
+
+                  <label className="flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer mx-1">
                     <input
                       type="checkbox"
                       checked={slide.active}

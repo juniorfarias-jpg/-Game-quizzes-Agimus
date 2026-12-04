@@ -112,12 +112,12 @@ export const INITIAL_LEADERBOARD: LeaderboardEntry[] = [
 export function getStoredLeaderboard(): LeaderboardEntry[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
+    if (raw === null) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_LEADERBOARD));
       return INITIAL_LEADERBOARD;
     }
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       return parsed;
     }
     return INITIAL_LEADERBOARD;
@@ -126,15 +126,17 @@ export function getStoredLeaderboard(): LeaderboardEntry[] {
   }
 }
 
-export function saveLeaderboardEntry(entry: Omit<LeaderboardEntry, 'id'>): LeaderboardEntry[] {
+export function saveLeaderboardEntry(
+  entry: Omit<LeaderboardEntry, 'id'> & { id?: string }
+): LeaderboardEntry[] {
   const current = getStoredLeaderboard();
   const newEntry: LeaderboardEntry = {
     ...entry,
-    id: `lead-user-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    id: entry.id || `lead-user-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
     isUser: true,
   };
 
-  const updated = [...current, newEntry].sort((a, b) => {
+  const updated = [...current.filter((item) => item.id !== newEntry.id), newEntry].sort((a, b) => {
     // Sort primarily by highest score, then lowest average reaction time
     if (b.score !== a.score) {
       return b.score - a.score;

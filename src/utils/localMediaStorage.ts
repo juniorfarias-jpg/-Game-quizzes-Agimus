@@ -82,8 +82,8 @@ export async function deleteLocalMediaBlob(id: string): Promise<void> {
 
 export async function compressImageToDataUrl(
   file: File,
-  maxDimension = 1440,
-  quality = 0.82
+  maxDimension = 1280,
+  quality = 0.78
 ): Promise<string> {
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -93,7 +93,7 @@ export async function compressImageToDataUrl(
   });
 
   // Keep small SVGs or small files untouched if already lightweight
-  if (file.type === 'image/svg+xml' || rawDataUrl.length < 180_000) {
+  if (file.type === 'image/svg+xml' || rawDataUrl.length < 100_000) {
     return rawDataUrl;
   }
 

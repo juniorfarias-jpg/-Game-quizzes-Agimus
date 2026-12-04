@@ -25,6 +25,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { DataCollectionTab } from './DataCollectionTab';
 import { IdleSlideshowTab } from './IdleSlideshowTab';
 import { hashStaffPassword, normalizeStaffUsername } from '../utils/staffAuth';
+import { compressImageToDataUrl } from '../utils/localMediaStorage';
 import { 
   ShieldCheck, 
   Settings, 
@@ -83,7 +84,7 @@ interface AdminDashboardModalProps {
   onLogout: () => void;
   currentSession: AuthenticatedStaffSession | null;
   adminSettings: AppAdminSettings;
-  onSaveAdminSettings: (settings: AppAdminSettings) => void;
+  onSaveAdminSettings: (settings: AppAdminSettings) => Promise<{ synced: boolean; error?: string }> | void;
   leaderboardEntries: LeaderboardEntry[];
   onDeleteLeaderboardEntry: (id: string) => void;
   onClearLeaderboard: () => void;
@@ -137,6 +138,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   );
   const [settingsDraft, setSettingsDraft] = useState<AppAdminSettings>(adminSettings);
   const [notification, setNotification] = useState<string | null>(null);
+  const [notificationType, setNotificationType] = useState<'success' | 'error'>('success');
   const [mobilePreviewOrientation, setMobilePreviewOrientation] = useState<'portrait' | 'landscape'>('portrait');
 
   // Lock Standard Collaborator strictly to the Data Collection & Ranking tab
@@ -203,54 +205,53 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   if (!isOpen) return null;
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setNotificationType(type);
     setNotification(msg);
-    setTimeout(() => setNotification(null), 3500);
+    setTimeout(() => setNotification(null), type === 'error' ? 6000 : 3500);
   };
 
-  const handleWatermarkUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleWatermarkUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSettingsDraft((prev) => ({
-          ...prev,
-          uiCustomization: {
-            ...prev.uiCustomization,
-            watermarkEnabled: true,
-            watermarkUseCompanyLogo: false,
-            watermarkUrl: reader.result as string,
-          },
-        }));
-        showToast('Imagem de marca d\'água carregada!');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 800, 0.78);
+      setSettingsDraft((prev) => ({
+        ...prev,
+        uiCustomization: {
+          ...prev.uiCustomization,
+          watermarkEnabled: true,
+          watermarkUseCompanyLogo: false,
+          watermarkUrl: dataUrl,
+        },
+      }));
+      showToast('Imagem de marca d\'água carregada!');
+    } catch {
+      showToast('Erro ao processar imagem da marca d\'água.', 'error');
+    }
   };
 
-  const handleAppBgImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAppBgImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      showToast('Selecione uma imagem válida (PNG, JPG, WebP).');
+      showToast('Selecione uma imagem válida (PNG, JPG, WebP).', 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSettingsDraft((prev) => ({
-          ...prev,
-          branding: {
-            ...prev.branding,
-            backgroundPattern: 'image',
-            backgroundImageUrl: reader.result as string,
-          },
-        }));
-        showToast('Imagem de fundo do aplicativo carregada!');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 1280, 0.76);
+      setSettingsDraft((prev) => ({
+        ...prev,
+        branding: {
+          ...prev.branding,
+          backgroundPattern: 'image',
+          backgroundImageUrl: dataUrl,
+        },
+      }));
+      showToast('Imagem de fundo do aplicativo carregada!');
+    } catch {
+      showToast('Erro ao processar imagem de fundo.', 'error');
+    }
   };
 
   const handleApplyAppBgUrl = () => {
@@ -348,14 +349,21 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     showToast('Layout Sala com Gato & Pragas aplicado! Clique em "Salvar na Nuvem" para confirmar.');
   };
 
-  const handleSaveAll = () => {
-    onSaveAdminSettings(settingsDraft);
+  const handleSaveAll = async () => {
+    const res = await onSaveAdminSettings(settingsDraft);
+    if (res && !res.synced) {
+      showToast(
+        `Salvo localmente, mas não gravou na nuvem: ${res.error || 'erro de conexão'}`,
+        'error'
+      );
+      return;
+    }
     showToast('Configurações salvas e sincronizadas na nuvem em tempo real!');
   };
 
   const currentScreenOrientation = settingsDraft.uiCustomization?.screenOrientation || 'vertical';
 
-  const handleToggleScreenOrientationImmediate = (nextOrientation?: 'vertical' | 'horizontal') => {
+  const handleToggleScreenOrientationImmediate = async (nextOrientation?: 'vertical' | 'horizontal') => {
     const target = nextOrientation || (currentScreenOrientation === 'vertical' ? 'horizontal' : 'vertical');
     const updated: AppAdminSettings = {
       ...settingsDraft,
@@ -365,7 +373,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       },
     };
     setSettingsDraft(updated);
-    onSaveAdminSettings(updated);
+    const res = await onSaveAdminSettings(updated);
+    if (res && !res.synced) {
+      showToast(
+        `Enquadramento alterado localmente, mas falhou ao gravar na nuvem: ${res.error || ''}`,
+        'error'
+      );
+      return;
+    }
     showToast(
       target === 'vertical'
         ? 'Aplicativo enquadrado NA VERTICAL (Totem / Retrato)!'
@@ -419,7 +434,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   // Change Admin Password handler
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError('');
     setPasswordSuccess(false);
@@ -442,12 +457,16 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     updateAdminPassword(newPassword);
     const updated = { ...settingsDraft, passwordHash: newPassword };
     setSettingsDraft(updated);
-    onSaveAdminSettings(updated);
+    const res = await onSaveAdminSettings(updated);
     setPasswordSuccess(true);
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
-    showToast('Senha de administrador alterada com sucesso!');
+    if (res && !res.synced) {
+      showToast(`Senha atualizada localmente, erro na nuvem: ${res.error || ''}`, 'error');
+    } else {
+      showToast('Senha de administrador alterada e salva na base de dados!');
+    }
   };
 
   // Add new Staff User (Standard Collaborator or Administrator)
@@ -537,27 +556,25 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   // File upload for admin custom image
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setSettingsDraft((prev) => ({
-          ...prev,
-          customTargetImage: {
-            ...prev.customTargetImage,
-            enabled: true,
-            imageUrl: result,
-            imageName: file.name,
-          },
-        }));
-        showToast('Imagem carregada pelo administrador!');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const result = await compressImageToDataUrl(file, 512, 0.8);
+      setSettingsDraft((prev) => ({
+        ...prev,
+        customTargetImage: {
+          ...prev.customTargetImage,
+          enabled: true,
+          imageUrl: result,
+          imageName: file.name,
+        },
+      }));
+      showToast('Imagem carregada pelo administrador!');
+    } catch {
+      showToast('Erro ao carregar imagem do alvo.', 'error');
+    }
   };
 
   const handleApplyUrl = () => {
@@ -581,30 +598,28 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   // Logo file upload handler
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setSettingsDraft((prev) => ({
-          ...prev,
-          logo: {
-            ...prev.logo,
-            enabled: true,
-            logoUrl: result,
-          },
-          uiCustomization: {
-            ...prev.uiCustomization,
-            watermarkUseCompanyLogo: false,
-          },
-        }));
-        showToast('Logotipo do cabeçalho carregado!');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const result = await compressImageToDataUrl(file, 640, 0.85);
+      setSettingsDraft((prev) => ({
+        ...prev,
+        logo: {
+          ...prev.logo,
+          enabled: true,
+          logoUrl: result,
+        },
+        uiCustomization: {
+          ...prev.uiCustomization,
+          watermarkUseCompanyLogo: false,
+        },
+      }));
+      showToast('Logotipo do cabeçalho carregado!');
+    } catch {
+      showToast('Erro ao carregar logotipo.', 'error');
+    }
   };
 
   const handleApplyLogoUrl = () => {
@@ -631,36 +646,30 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   // End Game image handlers
-  const handleEndGameFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleEndGameFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      showToast('Por favor, selecione um arquivo de imagem válido (PNG, JPG, SVG, WebP).');
+      showToast('Por favor, selecione um arquivo de imagem válido (PNG, JPG, SVG, WebP).', 'error');
       return;
     }
 
-    if (file.size > 4 * 1024 * 1024) {
-      showToast('Imagem muito grande (máximo 4MB recomendado).');
-      return;
+    try {
+      const result = await compressImageToDataUrl(file, 960, 0.8);
+      setSettingsDraft((prev) => ({
+        ...prev,
+        endGameImage: {
+          ...prev.endGameImage,
+          enabled: true,
+          imageUrl: result,
+          imageName: file.name,
+        },
+      }));
+      showToast('Imagem de fim de jogo carregada!');
+    } catch {
+      showToast('Erro ao carregar imagem de fim de jogo.', 'error');
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSettingsDraft((prev) => ({
-          ...prev,
-          endGameImage: {
-            ...prev.endGameImage,
-            enabled: true,
-            imageUrl: reader.result as string,
-            imageName: file.name,
-          },
-        }));
-        showToast('Imagem de fim de jogo carregada!');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleApplyEndGameUrl = () => {
@@ -915,8 +924,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
         {/* Notification Toast */}
         {notification && (
-          <div className="mx-4 mt-3 p-2.5 bg-emerald-950/90 border border-emerald-500/60 rounded-xl text-xs text-emerald-300 flex items-center gap-2 animate-pulse">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <div
+            className={`mx-4 mt-3 p-2.5 rounded-xl text-xs flex items-center gap-2 ${
+              notificationType === 'error'
+                ? 'bg-rose-950/90 border border-rose-500/60 text-rose-200'
+                : 'bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 animate-pulse'
+            }`}
+          >
+            {notificationType === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
             <span>{notification}</span>
           </div>
         )}
@@ -1075,11 +1094,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               onUpdatePdfConfig={(cfg) =>
                 setSettingsDraft((prev) => ({ ...prev, pdfReportConfig: cfg }))
               }
-              onSavePdfConfig={(cfg) => {
+              onSavePdfConfig={async (cfg) => {
                 const updated = { ...settingsDraft, pdfReportConfig: cfg };
                 setSettingsDraft(updated);
-                onSaveAdminSettings(updated);
-                showToast('Modelo de cabeçalho do PDF salvo na nuvem!');
+                const res = await onSaveAdminSettings(updated);
+                if (res && !res.synced) {
+                  showToast(`Salvo localmente, erro ao sincronizar PDF na nuvem: ${res.error || ''}`, 'error');
+                } else {
+                  showToast('Modelo de cabeçalho do PDF salvo na nuvem!');
+                }
               }}
               isFullAdmin={isFullAdmin}
               onDeleteRegistration={onDeleteRegistration}
@@ -4194,10 +4217,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                             onChange={(e) => {
                               const file = e.target.files?.[0];
                               if (!file) return;
-                              const reader = new FileReader();
-                              reader.onload = (ev) => {
-                                const result = ev.target?.result as string;
-                                if (result) {
+                              compressImageToDataUrl(file, 1280, 0.78)
+                                .then((result) => {
                                   setSettingsDraft((prev) => ({
                                     ...prev,
                                     sceneConfig: {
@@ -4207,9 +4228,10 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                                     },
                                   }));
                                   showToast('Foto personalizada da sala aplicada!');
-                                }
-                              };
-                              reader.readAsDataURL(file);
+                                })
+                                .catch(() => {
+                                  showToast('Erro ao processar foto da sala.', 'error');
+                                });
                             }}
                             className="hidden"
                           />

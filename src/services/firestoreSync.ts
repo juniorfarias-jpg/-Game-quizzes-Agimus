@@ -56,6 +56,44 @@ function logFirestoreError(error: unknown, operationType: OperationType, path: s
   return errInfo.error;
 }
 
+function sanitizeDocId(rawId: string | undefined, prefix: string): string {
+  const cleaned = (rawId || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+  if (cleaned.length > 0) return cleaned;
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`.slice(0, 64);
+}
+
+export function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      if (typeof v === 'number' && !Number.isFinite(v)) {
+        out[k] = 0;
+        continue;
+      }
+      out[k] = stripUndefinedDeep(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function getUtf8ByteSize(data: unknown): number {
+  const json = JSON.stringify(data);
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(json).length;
+  }
+  return json.length * 2;
+}
+
 function sanitizeRegistrationForFirestore(reg: PlayerRegistration): PlayerRegistration {
   const safeName = (reg.playerName || '').trim().slice(0, 80) || 'Participante';
   const cleanCustomFields: Record<string, string | number | boolean> = {};
@@ -64,7 +102,9 @@ function sanitizeRegistrationForFirestore(reg: PlayerRegistration): PlayerRegist
       if (v !== undefined && v !== null) {
         if (typeof v === 'string') {
           cleanCustomFields[k.slice(0, 64)] = v.slice(0, 300);
-        } else if (typeof v === 'number' || typeof v === 'boolean') {
+        } else if (typeof v === 'number' && Number.isFinite(v)) {
+          cleanCustomFields[k.slice(0, 64)] = v;
+        } else if (typeof v === 'boolean') {
           cleanCustomFields[k.slice(0, 64)] = v;
         }
       }
@@ -81,7 +121,7 @@ function sanitizeRegistrationForFirestore(reg: PlayerRegistration): PlayerRegist
   }
 
   const sanitized: PlayerRegistration = {
-    id: reg.id.slice(0, 64),
+    id: sanitizeDocId(reg.id, 'reg'),
     playerName: safeName,
     email: (reg.email || '').trim().slice(0, 160),
     phone: (reg.phone || '').trim().slice(0, 40),
@@ -101,7 +141,7 @@ function sanitizeRegistrationForFirestore(reg: PlayerRegistration): PlayerRegist
   if (typeof reg.lastScore === 'number' && Number.isFinite(reg.lastScore)) sanitized.lastScore = reg.lastScore;
   if (typeof reg.lastAccuracy === 'number' && Number.isFinite(reg.lastAccuracy)) sanitized.lastAccuracy = reg.lastAccuracy;
 
-  return sanitized;
+  return stripUndefinedDeep(sanitized);
 }
 
 // -------------------------------------------------------------
@@ -193,13 +233,25 @@ export function subscribeToCloudSettings(
 }
 
 export async function saveAdminSettingsToCloud(settings: AppAdminSettings): Promise<{ synced: boolean; error?: string }> {
-  saveAdminSettings(settings);
+  const cleanedSettings = stripUndefinedDeep(settings);
+  saveAdminSettings(cleanedSettings);
+
+  const payload = stripUndefinedDeep({
+    ...cleanedSettings,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const payloadBytes = getUtf8ByteSize(payload);
+  if (payloadBytes > 980_000) {
+    const sizeKb = Math.round(payloadBytes / 1024);
+    const errMsg = `Tamanho das configurações (${sizeKb} KB) excede o limite de 1 MB da nuvem. Use imagens menores ou links (URL).`;
+    console.warn(errMsg);
+    return { synced: false, error: errMsg };
+  }
+
   try {
     const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
-    await setDoc(docRef, {
-      ...settings,
-      updatedAt: new Date().toISOString(),
-    });
+    await setDoc(docRef, payload);
     return { synced: true };
   } catch (err) {
     const msg = logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
@@ -367,17 +419,43 @@ export async function clearAllRegistrations(): Promise<void> {
 // LEADERBOARD CLOUD SYNC
 // -------------------------------------------------------------
 
+function sanitizeLeaderboardForFirestore(entry: LeaderboardEntry): LeaderboardEntry {
+  const safeId = sanitizeDocId(entry.id, 'lead');
+  const safeName = (entry.playerName || '').trim().slice(0, 80) || 'Participante';
+  const safeScore = Number.isFinite(entry.score) ? entry.score : 0;
+  const safeAvg = Number.isFinite(entry.averageReactionMs) ? entry.averageReactionMs : 0;
+  const safeBest = Number.isFinite(entry.bestReactionMs) ? entry.bestReactionMs : 0;
+  const safeAcc = Number.isFinite(entry.accuracy) ? entry.accuracy : 0;
+
+  return stripUndefinedDeep({
+    id: safeId,
+    playerName: safeName,
+    country: (entry.country || '🇵🇹').slice(0, 16),
+    avatar: (entry.avatar || '⚡').slice(0, 16),
+    score: safeScore,
+    averageReactionMs: safeAvg,
+    bestReactionMs: safeBest,
+    accuracy: safeAcc,
+    levelId: entry.levelId ?? 'all',
+    tier: entry.tier || 'C',
+    date: (entry.date || new Date().toISOString().split('T')[0]).slice(0, 32),
+    ...(typeof entry.isUser === 'boolean' ? { isUser: entry.isUser } : {}),
+  });
+}
+
 export function subscribeToCloudLeaderboard(
   onUpdate: (entries: LeaderboardEntry[]) => void
 ): () => void {
   try {
     const collRef = collection(db, LEADERBOARD_COLLECTION);
     const q = query(collRef, limit(100));
+    let hadCloudEntries = false;
 
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
         if (!snapshot.empty) {
+          hadCloudEntries = true;
           const cloudEntries: LeaderboardEntry[] = [];
           snapshot.forEach((d) => {
             cloudEntries.push({ ...d.data(), id: d.id } as LeaderboardEntry);
@@ -387,6 +465,8 @@ export function subscribeToCloudLeaderboard(
             return a.averageReactionMs - b.averageReactionMs;
           });
           onUpdate(cloudEntries);
+        } else if (hadCloudEntries) {
+          onUpdate([]);
         }
       },
       (error) => {
@@ -400,12 +480,17 @@ export function subscribeToCloudLeaderboard(
   }
 }
 
-export async function submitLeaderboardCloud(entry: LeaderboardEntry): Promise<void> {
+export async function submitLeaderboardCloud(
+  entry: LeaderboardEntry
+): Promise<{ synced: boolean; error?: string }> {
+  const sanitized = sanitizeLeaderboardForFirestore(entry);
   try {
-    const docRef = doc(db, LEADERBOARD_COLLECTION, entry.id);
-    await setDoc(docRef, entry);
+    const docRef = doc(db, LEADERBOARD_COLLECTION, sanitized.id);
+    await setDoc(docRef, sanitized);
+    return { synced: true };
   } catch (err) {
-    logFirestoreError(err, OperationType.WRITE, `${LEADERBOARD_COLLECTION}/${entry.id}`);
+    const msg = logFirestoreError(err, OperationType.WRITE, `${LEADERBOARD_COLLECTION}/${sanitized.id}`);
+    return { synced: false, error: msg };
   }
 }
 
@@ -434,7 +519,7 @@ export async function clearAllLeaderboardCloud(): Promise<void> {
 
 function sanitizeStaffUserForFirestore(user: StaffUser): StaffUser {
   const sanitized: StaffUser = {
-    id: (user.id || `staff-${Date.now()}`).slice(0, 64),
+    id: sanitizeDocId(user.id, 'staff'),
     name: (user.name || '').trim().slice(0, 80) || 'Colaborador',
     username: (user.username || '').trim().toLowerCase().slice(0, 120),
     role: user.role === 'admin' ? 'admin' : 'collaborator',
@@ -450,7 +535,7 @@ function sanitizeStaffUserForFirestore(user: StaffUser): StaffUser {
     sanitized.lastLoginAt = user.lastLoginAt.trim().slice(0, 64);
   }
 
-  return sanitized;
+  return stripUndefinedDeep(sanitized);
 }
 
 export function getLocalStaffUsers(): StaffUser[] {

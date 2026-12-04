@@ -244,10 +244,13 @@ export default function App() {
     await deleteStaffUserCloud(id);
   };
 
-  const handleSaveAdminSettings = async (newSettings: AppAdminSettings) => {
+  const handleSaveAdminSettings = async (
+    newSettings: AppAdminSettings
+  ): Promise<{ synced: boolean; error?: string }> => {
     setAdminSettings(newSettings);
-    await saveAdminSettingsToCloud(newSettings);
+    const res = await saveAdminSettingsToCloud(newSettings);
     setArenaKey((k) => k + 1);
+    return res;
   };
 
   // Intercept Arena "Começar Jogo" click if registration is enabled & not yet completed
@@ -280,13 +283,15 @@ export default function App() {
     await saveRegistration(newReg);
   };
 
-  const handleSaveRegistrationConfig = async (newConfig: RegistrationFormConfig) => {
+  const handleSaveRegistrationConfig = async (
+    newConfig: RegistrationFormConfig
+  ): Promise<{ synced: boolean; error?: string }> => {
     const updatedSettings: AppAdminSettings = {
       ...adminSettings,
       registration: newConfig,
     };
     setAdminSettings(updatedSettings);
-    await saveAdminSettingsToCloud(updatedSettings);
+    return await saveAdminSettingsToCloud(updatedSettings);
   };
 
   const handleDeleteRegistration = async (id: string) => {

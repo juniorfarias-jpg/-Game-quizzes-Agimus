@@ -175,10 +175,16 @@ export const Arena: React.FC<ArenaProps> = ({
   const timeoutRefs = useRef<NodeJS.Timeout[]>([]);
   const animFrameRef = useRef<number | null>(null);
 
-  const clearAllTimeouts = () => {
+  const clearAllTimeouts = useCallback(() => {
     timeoutRefs.current.forEach(clearTimeout);
     timeoutRefs.current = [];
-  };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearAllTimeouts();
+    };
+  }, [clearAllTimeouts]);
 
   // Particles animation loop
   useEffect(() => {
@@ -834,149 +840,159 @@ export const Arena: React.FC<ArenaProps> = ({
         visible={showCrosshair}
       />
 
-      {/* Top HUD Bar */}
-      <div
-        className={`${verticalFramingWidthClass} flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-4 bg-slate-900/85 backdrop-blur border border-slate-800 rounded-xl shadow-lg ${
-          isFullScreenPlay
-            ? compactMobileHud
-              ? 'py-1.5 sm:py-2 mb-1.5 sm:mb-2 shrink-0'
-              : 'py-2 mb-2 shrink-0'
-            : compactMobileHud
-            ? 'py-2 sm:py-2.5 mb-2'
-            : 'py-3 mb-3'
-        }`}
-      >
-        {/* Stage & Progress info */}
-        {uiCustomization?.showHudStageInfo !== false ? (
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center font-display font-bold text-xs sm:text-base text-indigo-400 shrink-0">
-              {level.id}
-            </div>
-              <div className="min-w-0">
-              <div className="text-[10px] sm:text-xs font-semibold tracking-wider text-indigo-400 uppercase font-display truncate max-w-[115px] sm:max-w-none">
-                {level.name}
-              </div>
-              {isTimedStage ? (
-                <div className="text-[11px] sm:text-xs text-slate-400">
-                  Acertos: <strong className="text-white font-mono-code font-bold">{hits}</strong>
-                </div>
-              ) : (
-                <div className="text-[11px] sm:text-xs text-slate-400">
-                  Alvos: <span className="text-white font-mono-code font-bold">{spawnedCount}/{level.targetCount}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div />
-        )}
+      {/* Top HUD Bar (hidden automatically if no stage info, metrics, or controls are enabled) */}
+      {(() => {
+        const showHudStageInfo = uiCustomization?.showHudStageInfo !== false;
+        const showHudMetrics = uiCustomization?.showHudMetrics !== false;
+        const showHudActions =
+          (isAdminLoggedIn && Boolean(uiCustomization?.showHudAdminControls)) ||
+          Boolean(uiCustomization?.showHudSoundButton) ||
+          (isAdminLoggedIn && isFullScreenPlay);
 
-        {/* Real-time Reflex Metrics */}
-        {uiCustomization?.showHudMetrics !== false && (
-          <div className="flex items-center gap-2.5 sm:gap-6">
+        if (!showHudStageInfo && !showHudMetrics && !showHudActions) {
+          return null;
+        }
 
-            {/* Reaction Speed Indicator */}
-            <div className="flex items-center gap-1 sm:gap-2">
-              <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
-              <div>
-                <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Reação</div>
-                <div className="font-mono-code text-xs sm:text-sm font-bold text-white flex items-center gap-1">
-                  <span className={lastReactionMs && lastReactionMs < 250 ? 'text-cyan-400' : 'text-slate-200'}>
-                    {lastReactionMs ? `${lastReactionMs}ms` : '--'}
-                  </span>
-                  {currentAvgMs > 0 && (
-                    <span className="hidden sm:inline text-emerald-400">
-                      <span className="text-slate-500 mr-1">/</span>
-                      {currentAvgMs}ms
-                    </span>
+        return (
+          <div
+            className={`${verticalFramingWidthClass} flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-4 bg-slate-900/85 backdrop-blur border border-slate-800 rounded-xl shadow-lg ${
+              isFullScreenPlay
+                ? compactMobileHud
+                  ? 'py-1.5 sm:py-2 mb-1.5 sm:mb-2 shrink-0'
+                  : 'py-2 mb-2 shrink-0'
+                : compactMobileHud
+                ? 'py-2 sm:py-2.5 mb-2'
+                : 'py-3 mb-3'
+            }`}
+          >
+            {/* Stage & Progress info */}
+            {showHudStageInfo ? (
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center font-display font-bold text-xs sm:text-base text-indigo-400 shrink-0">
+                  {level.id}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] sm:text-xs font-semibold tracking-wider text-indigo-400 uppercase font-display truncate max-w-[115px] sm:max-w-none">
+                    {level.name}
+                  </div>
+                  {isTimedStage ? (
+                    <div className="text-[11px] sm:text-xs text-slate-400">
+                      Acertos: <strong className="text-white font-mono-code font-bold">{hits}</strong>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] sm:text-xs text-slate-400">
+                      Alvos: <span className="text-white font-mono-code font-bold">{spawnedCount}/{level.targetCount}</span>
+                    </div>
                   )}
                 </div>
               </div>
-            </div>
+            ) : (
+              <div />
+            )}
 
-            {/* Combo Multiplier */}
-            <div className="flex items-center gap-1 sm:gap-2">
-              <Flame className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${combo > 3 ? 'text-amber-400 animate-bounce' : 'text-slate-500'}`} />
-              <div>
-                <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Combo</div>
-                <div className="font-mono-code text-xs sm:text-sm font-bold text-amber-400">
-                  {combo}x
+            {/* Real-time Reflex Metrics */}
+            {showHudMetrics && (
+              <div className="flex items-center gap-2.5 sm:gap-6">
+                {/* Reaction Speed Indicator */}
+                <div className="flex items-center gap-1 sm:gap-2">
+                  <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
+                  <div>
+                    <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Reação</div>
+                    <div className="font-mono-code text-xs sm:text-sm font-bold text-white flex items-center gap-1">
+                      <span className={lastReactionMs && lastReactionMs < 250 ? 'text-cyan-400' : 'text-slate-200'}>
+                        {lastReactionMs ? `${lastReactionMs}ms` : '--'}
+                      </span>
+                      {currentAvgMs > 0 && (
+                        <span className="hidden sm:inline text-emerald-400">
+                          <span className="text-slate-500 mr-1">/</span>
+                          {currentAvgMs}ms
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Combo Multiplier */}
+                <div className="flex items-center gap-1 sm:gap-2">
+                  <Flame className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${combo > 3 ? 'text-amber-400 animate-bounce' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Combo</div>
+                    <div className="font-mono-code text-xs sm:text-sm font-bold text-amber-400">
+                      {combo}x
+                    </div>
+                  </div>
+                </div>
+
+                {/* Accuracy */}
+                <div className="hidden xs:flex sm:flex items-center gap-1 sm:gap-2">
+                  <Target className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Precisão</div>
+                    <div className="font-mono-code text-xs sm:text-sm font-bold text-emerald-400">
+                      {currentAccuracy}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Score */}
+                <div className="px-2 sm:px-3 py-0.5 sm:py-1 bg-slate-950/70 border border-slate-700/60 rounded-lg">
+                  <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Pontos</div>
+                  <div className="font-display text-xs sm:text-base font-bold text-white tracking-wide tabular-nums">
+                    {score.toLocaleString()}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Accuracy */}
-            <div className="hidden xs:flex sm:flex items-center gap-1 sm:gap-2">
-              <Target className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
-              <div>
-                <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Precisão</div>
-                <div className="font-mono-code text-xs sm:text-sm font-bold text-emerald-400">
-                  {currentAccuracy}%
-                </div>
+            {/* Action Controls */}
+            {showHudActions && (
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                {isAdminLoggedIn && Boolean(uiCustomization?.showHudAdminControls) && onOpenControlPanel && (
+                  <button
+                    onClick={onOpenControlPanel}
+                    className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 min-h-[36px] text-slate-300 hover:text-cyan-300 bg-slate-800/90 hover:bg-slate-700/90 rounded-lg transition-colors border border-cyan-500/30 shadow-sm"
+                    title="Painel de Controle Oculto (ALT + C)"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+                    <span className="hidden sm:inline text-[10px] font-mono-code font-bold tracking-wider">PAINEL</span>
+                  </button>
+                )}
+
+                {Boolean(uiCustomization?.showHudSoundButton) && (
+                  <button
+                    onClick={onToggleSound}
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors"
+                    title={soundEnabled ? 'Silenciar Áudio' : 'Ativar Áudio'}
+                  >
+                    {soundEnabled ? <Volume2 className="w-4 h-4 text-cyan-400" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+                  </button>
+                )}
+                {isAdminLoggedIn && isFullScreenPlay && (
+                  <button
+                    onClick={() => {
+                      tryExitFullscreen();
+                      onRestart();
+                    }}
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors"
+                    title="Sair da Tela Cheia (Admin)"
+                  >
+                    <Minimize2 className="w-4 h-4" />
+                  </button>
+                )}
+                {isAdminLoggedIn && Boolean(uiCustomization?.showHudAdminControls) && (
+                  <button
+                    onClick={onRestart}
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors"
+                    title="Reiniciar Fase (Admin)"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-            </div>
-
-            {/* Score */}
-            <div className="px-2 sm:px-3 py-0.5 sm:py-1 bg-slate-950/70 border border-slate-700/60 rounded-lg">
-              <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Pontos</div>
-              <div className="font-display text-xs sm:text-base font-bold text-white tracking-wide tabular-nums">
-                {score.toLocaleString()}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Action Controls */}
-        {(
-          (isAdminLoggedIn && Boolean(uiCustomization?.showHudAdminControls)) ||
-          Boolean(uiCustomization?.showHudSoundButton) ||
-          (isAdminLoggedIn && isFullScreenPlay)
-        ) && (
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {isAdminLoggedIn && Boolean(uiCustomization?.showHudAdminControls) && onOpenControlPanel && (
-              <button
-                onClick={onOpenControlPanel}
-                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 min-h-[36px] text-slate-300 hover:text-cyan-300 bg-slate-800/90 hover:bg-slate-700/90 rounded-lg transition-colors border border-cyan-500/30 shadow-sm"
-                title="Painel de Controle Oculto (ALT + C)"
-              >
-                <Sliders className="w-3.5 h-3.5 text-cyan-400" />
-                <span className="hidden sm:inline text-[10px] font-mono-code font-bold tracking-wider">PAINEL</span>
-              </button>
-            )}
-
-            {Boolean(uiCustomization?.showHudSoundButton) && (
-              <button
-                onClick={onToggleSound}
-                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors"
-                title={soundEnabled ? 'Silenciar Áudio' : 'Ativar Áudio'}
-              >
-                {soundEnabled ? <Volume2 className="w-4 h-4 text-cyan-400" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
-              </button>
-            )}
-            {isAdminLoggedIn && isFullScreenPlay && (
-              <button
-                onClick={() => {
-                  tryExitFullscreen();
-                  onRestart();
-                }}
-                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors"
-                title="Sair da Tela Cheia (Admin)"
-              >
-                <Minimize2 className="w-4 h-4" />
-              </button>
-            )}
-            {isAdminLoggedIn && Boolean(uiCustomization?.showHudAdminControls) && (
-              <button
-                onClick={onRestart}
-                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors"
-                title="Reiniciar Fase (Admin)"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
             )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Main Interactive Arena Area */}
       <div
