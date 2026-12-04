@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { LevelConfig, HitRecord, DifficultyTier, PrizeReward, EndGameImageConfig, BrandingColorsConfig, PestKind } from '../types/game';
 import { calculateTier, calculateStars } from '../utils/levels';
@@ -6,16 +6,14 @@ import { sound } from '../utils/sound';
 import { PestSprite, PEST_META } from './PestSprite';
 import { 
   Trophy, 
-  RotateCcw, 
+  Home, 
   ArrowRight, 
   Star, 
   Zap, 
   Target, 
   Award, 
   Globe, 
-  CheckCircle2, 
-  Sparkles,
-  Play
+  Sparkles
 } from 'lucide-react';
 
 interface StageResultModalProps {
@@ -32,13 +30,10 @@ interface StageResultModalProps {
     records: HitRecord[];
     pestBreakdown?: Record<PestKind, number>;
   };
-  onPlayAgain: () => void;
+  onReturnHome: () => void;
   onNextLevel?: () => void;
   onGoToLeaderboard: () => void;
   onEquipReward?: (prize: PrizeReward) => void;
-  onSubmitScore: (playerName: string, country: string) => void;
-  defaultPlayerName: string;
-  defaultCountry: string;
   endGameImage?: EndGameImageConfig;
   branding?: BrandingColorsConfig;
 }
@@ -46,23 +41,16 @@ interface StageResultModalProps {
 export const StageResultModal: React.FC<StageResultModalProps> = ({
   level,
   stats,
-  onPlayAgain,
+  onReturnHome,
   onNextLevel,
   onGoToLeaderboard,
   onEquipReward,
-  onSubmitScore,
-  defaultPlayerName,
-  defaultCountry,
   endGameImage,
   branding,
 }) => {
   const tier = calculateTier(stats.averageMs, stats.accuracy);
   const stars = calculateStars(tier);
   const isPassed = tier !== 'F';
-
-  const [playerName, setPlayerName] = useState(defaultPlayerName);
-  const [country, setCountry] = useState(defaultCountry);
-  const [scoreSubmitted, setScoreSubmitted] = useState(false);
 
   // Derive unlocked prizes directly via useMemo (avoids setState in effect)
   const unlockedPrizes = useMemo(() => {
@@ -98,13 +86,6 @@ export const StageResultModal: React.FC<StageResultModalProps> = ({
     }
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!playerName.trim() || scoreSubmitted) return;
-    onSubmitScore(playerName.trim(), country);
-    setScoreSubmitted(true);
-  };
-
   const getTierColor = (t: DifficultyTier) => {
     switch (t) {
       case 'S+':
@@ -121,6 +102,12 @@ export const StageResultModal: React.FC<StageResultModalProps> = ({
         return 'text-red-400 from-red-400 to-rose-600';
     }
   };
+
+  const rawCta = endGameImage?.ctaText?.trim();
+  const returnHomeLabel =
+    rawCta && rawCta !== 'Começar Novamente' && rawCta !== 'Jogar Novamente'
+      ? rawCta
+      : 'Voltar à Tela Inicial';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/85 backdrop-blur-md">
@@ -307,76 +294,18 @@ export const StageResultModal: React.FC<StageResultModalProps> = ({
           </div>
         )}
 
-        {/* Global Leaderboard Submission Form */}
-        <div className="mb-6 p-4 bg-slate-950/70 border border-slate-800 rounded-xl">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-              <Globe className="w-4 h-4 text-cyan-400" />
-              <span>Enviar para o Ranking Global</span>
-            </div>
-            {scoreSubmitted && (
-              <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-400">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Registrado no Ranking!
-              </span>
-            )}
-          </div>
-
-          {!scoreSubmitted ? (
-            <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={playerName}
-                onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="Seu Apelido no Ranking"
-                maxLength={16}
-                className="flex-1 min-h-[40px] px-3 py-2 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-              />
-              <div className="flex gap-2">
-                <select
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  className="min-h-[40px] px-2.5 py-2 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-cyan-400"
-                >
-                  <option value="🇵🇹">🇵🇹 PT</option>
-                  <option value="🇧🇷">🇧🇷 BR</option>
-                  <option value="🇺🇸">🇺🇸 US</option>
-                  <option value="🇪🇸">🇪🇸 ES</option>
-                  <option value="🇯🇵">🇯🇵 JP</option>
-                  <option value="🇫🇷">🇫🇷 FR</option>
-                  <option value="🇩🇪">🇩🇪 DE</option>
-                  <option value="🇬🇧">🇬🇧 UK</option>
-                </select>
-                <button
-                  type="submit"
-                  className="flex-1 sm:flex-none min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-cyan-600 hover:bg-cyan-500 active:scale-95 rounded-lg transition shadow-md"
-                >
-                  Publicar
-                </button>
-              </div>
-            </form>
-          ) : (
-            <button
-              onClick={onGoToLeaderboard}
-              className="w-full py-1.5 text-xs font-semibold text-cyan-400 hover:text-cyan-300 underline text-center block"
-            >
-              Ver sua posição no Ranking Global →
-            </button>
-          )}
-        </div>
-
         {/* Modal Action Buttons */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-800">
           <button
-            onClick={onPlayAgain}
+            onClick={onReturnHome}
             className="w-full sm:w-auto px-5 py-2.5 flex items-center justify-center gap-2 text-xs font-bold text-slate-950 rounded-xl transition shadow-lg active:scale-95"
             style={{
               backgroundColor: branding?.primaryColor || '#00d2ff',
               boxShadow: `0 0 20px ${branding?.primaryColor || '#00d2ff'}44`,
             }}
           >
-            <RotateCcw className="w-4 h-4 text-slate-950" />
-            <span>{endGameImage?.ctaText || 'Jogar Novamente'}</span>
+            <Home className="w-4 h-4 text-slate-950" />
+            <span>{returnHomeLabel}</span>
           </button>
 
           <div className="w-full sm:w-auto flex items-center gap-2">

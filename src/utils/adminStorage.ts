@@ -19,7 +19,7 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
     imageName: '',
     headline: 'Parabéns pelo Desafio!',
     subheadline: 'Obrigado por participar! Consulte a sua pontuação e tempo de reação abaixo.',
-    ctaText: 'Começar Novamente',
+    ctaText: 'Voltar à Tela Inicial',
   },
   sceneConfig: {
     mode: 'living_room_pests',
@@ -132,6 +132,16 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
     showGeneratedDate: true,
     customFooterText: '',
   },
+  idleSlideshow: {
+    enabled: true,
+    idleTimeoutSec: 20,
+    defaultSlideDurationSec: 6,
+    muteVideo: true,
+    showTouchPrompt: true,
+    touchPromptText: 'TOQUE NO ECRÃ PARA JOGAR',
+    fitMode: 'cover',
+    slides: [],
+  },
 };
 
 export function loadAdminSettings(): AppAdminSettings {
@@ -145,6 +155,12 @@ export function loadAdminSettings(): AppAdminSettings {
       endGameImage: {
         ...DEFAULT_ADMIN_SETTINGS.endGameImage,
         ...(parsed.endGameImage || {}),
+        ctaText:
+          !parsed.endGameImage?.ctaText ||
+          parsed.endGameImage.ctaText === 'Começar Novamente' ||
+          parsed.endGameImage.ctaText === 'Jogar Novamente'
+            ? 'Voltar à Tela Inicial'
+            : parsed.endGameImage.ctaText,
       },
       sceneConfig: {
         ...DEFAULT_ADMIN_SETTINGS.sceneConfig,
@@ -180,6 +196,13 @@ export function loadAdminSettings(): AppAdminSettings {
       pdfReportConfig: {
         ...DEFAULT_ADMIN_SETTINGS.pdfReportConfig!,
         ...(parsed.pdfReportConfig || {}),
+      },
+      idleSlideshow: {
+        ...DEFAULT_ADMIN_SETTINGS.idleSlideshow!,
+        ...(parsed.idleSlideshow || {}),
+        slides: Array.isArray(parsed.idleSlideshow?.slides)
+          ? parsed.idleSlideshow.slides
+          : DEFAULT_ADMIN_SETTINGS.idleSlideshow!.slides,
       },
     };
   } catch {

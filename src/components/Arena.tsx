@@ -50,6 +50,7 @@ interface ArenaProps {
     records: HitRecord[];
     pestBreakdown?: Record<PestKind, number>;
   }) => void;
+  onPlayingStateChange?: (isActiveMatch: boolean) => void;
   isAdminLoggedIn?: boolean;
   primaryColor?: string;
 }
@@ -102,6 +103,7 @@ export const Arena: React.FC<ArenaProps> = ({
   onBeforeStart,
   autoStartSignal = 0,
   onComplete,
+  onPlayingStateChange,
   isAdminLoggedIn = false,
   primaryColor = '#00d2ff',
 }) => {
@@ -111,6 +113,14 @@ export const Arena: React.FC<ArenaProps> = ({
 
   // Game state ('ready' = kiosk idle screen with big start button)
   const [gameState, setGameState] = useState<'ready' | 'countdown' | 'playing' | 'paused' | 'ended'>('ready');
+
+  useEffect(() => {
+    const activeMatch = gameState === 'countdown' || gameState === 'playing';
+    onPlayingStateChange?.(activeMatch);
+    return () => {
+      onPlayingStateChange?.(false);
+    };
+  }, [gameState, onPlayingStateChange]);
   const [countdown, setCountdown] = useState<number>(3);
   const [activeFigures, setActiveFigures] = useState<TargetFigureData[]>([]);
   const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);

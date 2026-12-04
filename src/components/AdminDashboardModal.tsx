@@ -17,12 +17,13 @@ import {
   StaffRole
 } from '../types/game';
 import { LEVELS } from '../utils/levels';
-import { updateAdminPassword } from '../utils/adminStorage';
+import { DEFAULT_ADMIN_SETTINGS, updateAdminPassword } from '../utils/adminStorage';
 import { THEME_PRESETS } from '../utils/brandingPresets';
 import { ROOM_THEMES, getRoomSceneImage } from '../utils/roomThemes';
 import { PestSprite, PEST_META } from './PestSprite';
 import { PWAInstallButton } from './PWAInstallButton';
 import { DataCollectionTab } from './DataCollectionTab';
+import { IdleSlideshowTab } from './IdleSlideshowTab';
 import { hashStaffPassword, normalizeStaffUsername } from '../utils/staffAuth';
 import { 
   ShieldCheck, 
@@ -72,7 +73,8 @@ import {
   UserCheck,
   UserX,
   Shield,
-  User
+  User,
+  Film
 } from 'lucide-react';
 
 interface AdminDashboardModalProps {
@@ -92,6 +94,7 @@ interface AdminDashboardModalProps {
   staffUsers: StaffUser[];
   onSaveStaffUser: (user: StaffUser) => Promise<{ synced: boolean; error?: string }>;
   onDeleteStaffUser: (id: string) => Promise<void>;
+  onPreviewSlideshow?: () => void;
 }
 
 type DashboardTabId =
@@ -103,6 +106,7 @@ type DashboardTabId =
   | 'levels'
   | 'image'
   | 'endgame'
+  | 'slides'
   | 'leaderboard'
   | 'security';
 
@@ -123,6 +127,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   staffUsers = [],
   onSaveStaffUser,
   onDeleteStaffUser,
+  onPreviewSlideshow,
 }) => {
   const isFullAdmin = !currentSession || currentSession.role === 'admin';
   const isCollaborator = currentSession?.role === 'collaborator';
@@ -1014,6 +1019,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               >
                 <Award className="w-4 h-4" />
                 <span>Imagem Fim de Jogo</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('slides')}
+                className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  activeTab === 'slides'
+                    ? 'border-cyan-400 text-cyan-400'
+                    : 'border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                <Film className="w-4 h-4" />
+                <span>Slides (Tela Ociosa)</span>
               </button>
 
               <button
@@ -4557,7 +4574,11 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     className="w-full py-2.5 px-4 rounded-xl text-xs font-bold font-display uppercase tracking-wider text-slate-950 shadow-md transition"
                     style={{ backgroundColor: settingsDraft.branding.primaryColor }}
                   >
-                    {settingsDraft.endGameImage.ctaText || 'Começar Novamente'}
+                    {settingsDraft.endGameImage.ctaText &&
+                    settingsDraft.endGameImage.ctaText !== 'Começar Novamente' &&
+                    settingsDraft.endGameImage.ctaText !== 'Jogar Novamente'
+                      ? settingsDraft.endGameImage.ctaText
+                      : 'Voltar à Tela Inicial'}
                   </button>
                 </div>
               </div>
@@ -4644,7 +4665,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Texto do Botão de Reiniciar (CTA):</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">Texto do Botão (Voltar à Tela Inicial):</label>
                     <input
                       type="text"
                       value={settingsDraft.endGameImage.ctaText ?? ''}
@@ -4657,7 +4678,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           },
                         }))
                       }
-                      placeholder="Ex: Jogar Novamente / Começar"
+                      placeholder="Ex: Voltar à Tela Inicial"
                       className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
                     />
                   </div>
@@ -4683,6 +4704,25 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* TAB: Slides de Espera / Protetor de Ecrã */}
+          {isFullAdmin && activeTab === 'slides' && (
+            <IdleSlideshowTab
+              config={settingsDraft.idleSlideshow || DEFAULT_ADMIN_SETTINGS.idleSlideshow!}
+              primaryColor={settingsDraft.branding.primaryColor}
+              onChange={(nextIdle) =>
+                setSettingsDraft((prev) => ({
+                  ...prev,
+                  idleSlideshow: nextIdle,
+                }))
+              }
+              onPreviewNow={() => {
+                onSaveAdminSettings(settingsDraft);
+                onPreviewSlideshow?.();
+              }}
+              onNotify={showToast}
+            />
           )}
 
           {/* TAB 5: Gestão do Ranking */}

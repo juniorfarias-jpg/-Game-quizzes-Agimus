@@ -124,6 +124,12 @@ export function subscribeToCloudSettings(
             endGameImage: {
               ...DEFAULT_ADMIN_SETTINGS.endGameImage,
               ...(cloudData.endGameImage || {}),
+              ctaText:
+                !cloudData.endGameImage?.ctaText ||
+                cloudData.endGameImage.ctaText === 'Começar Novamente' ||
+                cloudData.endGameImage.ctaText === 'Jogar Novamente'
+                  ? 'Voltar à Tela Inicial'
+                  : cloudData.endGameImage.ctaText,
             },
             sceneConfig: {
               ...DEFAULT_ADMIN_SETTINGS.sceneConfig,
@@ -159,6 +165,13 @@ export function subscribeToCloudSettings(
             pdfReportConfig: {
               ...DEFAULT_ADMIN_SETTINGS.pdfReportConfig!,
               ...(cloudData.pdfReportConfig || {}),
+            },
+            idleSlideshow: {
+              ...DEFAULT_ADMIN_SETTINGS.idleSlideshow!,
+              ...(cloudData.idleSlideshow || {}),
+              slides: Array.isArray(cloudData.idleSlideshow?.slides)
+                ? cloudData.idleSlideshow.slides
+                : DEFAULT_ADMIN_SETTINGS.idleSlideshow!.slides,
             },
           };
           saveAdminSettings(merged);

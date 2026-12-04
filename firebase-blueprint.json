@@ -17,6 +17,8 @@
         "customTargetImage": { "type": "object" },
         "lockEntireAppWithPassword": { "type": "boolean" },
         "tournamentMode": { "type": "boolean" },
+        "pdfReportConfig": { "type": "object" },
+        "idleSlideshow": { "type": "object" },
         "updatedAt": { "type": "string" }
       }
     },

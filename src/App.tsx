@@ -66,6 +66,7 @@ import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { RegistrationModal } from './components/RegistrationModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { IdleSlideshowOverlay } from './components/IdleSlideshowOverlay';
 import { Sliders, ShieldCheck, UserPlus, Monitor, Smartphone } from 'lucide-react';
 
 const CUSTOM_IMAGE_STORAGE_KEY = 'neuroreflex_custom_image_v1';
@@ -124,6 +125,10 @@ export default function App() {
     }
   });
   const [devOverrides, setDevOverrides] = useState<DevControlOverrides>(DEFAULT_DEV_OVERRIDES);
+
+  // Idle Slideshow (Attract Mode when nobody is playing)
+  const [isArenaBusy, setIsArenaBusy] = useState<boolean>(false);
+  const [isSlideshowOpen, setIsSlideshowOpen] = useState<boolean>(false);
 
   // Modals
   const [showResultModal, setShowResultModal] = useState<boolean>(false);
@@ -330,7 +335,7 @@ export default function App() {
     setSoundEnabled(!soundEnabled);
   };
 
-  // Restart current stage
+  // Restart current stage (used by Admin HUD quick restart)
   const handleRestartArena = () => {
     setShowResultModal(false);
     if (adminSettings.registration.enabled && !hasRegisteredThisSession) {
@@ -340,6 +345,15 @@ export default function App() {
     }
     setArenaKey((k) => k + 1);
   };
+
+  // Return cleanly to the initial home screen from End Game results
+  const handleReturnToHome = useCallback(() => {
+    setShowResultModal(false);
+    setShowRegistrationModal(false);
+    setPendingPlayAfterRegistration(false);
+    setActiveTab('arena');
+    setArenaKey((k) => k + 1);
+  }, []);
 
   // Select level from Levels tab
   const handleSelectLevel = (levelId: number) => {
@@ -478,44 +492,35 @@ export default function App() {
       });
     }
 
-    // In 'every_game' kiosk capture mode, prompt for the next visitor on the next play
-    if (adminSettings.registration.captureFrequency === 'every_game') {
-      setHasRegisteredThisSession(false);
-    }
-  }, [activeRegistrationId, adminSettings.registration.captureFrequency]);
-
-  // Submit score to Leaderboard (Local and Cloud)
-  const handleSubmitScore = async (playerName: string, country: string) => {
-    if (!lastStageStats) return;
-
-    // Update player profile
-    setPlayerStats((prev) => {
-      const updated = { ...prev, playerName, country };
-      savePlayerStats(updated);
-      return updated;
-    });
-
-    const tier = calculateTier(lastStageStats.averageMs, lastStageStats.accuracy);
-
-    const newEntry: LeaderboardEntry = {
+    // Automatically submit match result to Ranking (local + Firestore cloud)
+    const activePlayerReg = activeRegistrationId
+      ? registrations.find((r) => r.id === activeRegistrationId)
+      : undefined;
+    const autoName = (activePlayerReg?.playerName || playerStats.playerName || 'Participante').trim() || 'Participante';
+    const autoCountry = playerStats.country || '🇵🇹';
+    const autoEntry: LeaderboardEntry = {
       id: `lead-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      playerName,
-      country,
+      playerName: autoName,
+      country: autoCountry,
       avatar: playerStats.avatar,
-      score: lastStageStats.score,
-      averageReactionMs: lastStageStats.averageMs,
-      bestReactionMs: lastStageStats.bestMs,
-      accuracy: lastStageStats.accuracy,
-      levelId: lastStageStats.levelId,
+      score: stats.score,
+      averageReactionMs: stats.averageMs,
+      bestReactionMs: stats.bestMs,
+      accuracy: stats.accuracy,
+      levelId: stats.levelId,
       tier,
       date: new Date().toISOString().split('T')[0],
       isUser: true,
     };
+    const nextLeaderboard = saveLeaderboardEntry(autoEntry);
+    setLeaderboard(nextLeaderboard);
+    submitLeaderboardCloud(autoEntry).catch(() => {});
 
-    const updatedLeaderboard = saveLeaderboardEntry(newEntry);
-    setLeaderboard(updatedLeaderboard);
-    await submitLeaderboardCloud(newEntry);
-  };
+    // In 'every_game' kiosk capture mode, prompt for the next visitor on the next play
+    if (adminSettings.registration.captureFrequency === 'every_game') {
+      setHasRegisteredThisSession(false);
+    }
+  }, [activeRegistrationId, registrations, playerStats.playerName, playerStats.country, playerStats.avatar, adminSettings.registration.captureFrequency]);
 
   // Equip crosshair
   const handleEquipCrosshair = (crosshair: CrosshairType) => {
@@ -618,6 +623,58 @@ export default function App() {
     uiCustom?.watermarkEnabled && uiCustom?.watermarkUrl
       ? uiCustom.watermarkUrl
       : '';
+
+  // Idle Slideshow (Attract Mode) Inactivity Monitor
+  const idleConfig = adminSettings.idleSlideshow;
+  const hasActiveIdleSlides = Boolean(
+    idleConfig?.enabled !== false &&
+      (idleConfig?.slides || []).some((s) => s.active && (s.url?.trim() || s.localMediaId))
+  );
+  const shouldMonitorIdle =
+    hasActiveIdleSlides &&
+    !isSlideshowOpen &&
+    !isArenaBusy &&
+    !showAdminDashboardModal &&
+    !showAdminLoginModal &&
+    !isControlPanelOpen &&
+    !isAppLocked;
+
+  useEffect(() => {
+    if (!shouldMonitorIdle) return;
+
+    const timeoutMs = Math.max(5, idleConfig?.idleTimeoutSec ?? 20) * 1000;
+    let timerId: ReturnType<typeof setTimeout>;
+
+    const triggerSlideshow = () => {
+      setShowResultModal(false);
+      setShowRegistrationModal(false);
+      setShowCertificateModal(false);
+      setPendingPlayAfterRegistration(false);
+      setActiveTab('arena');
+      setArenaKey((k) => k + 1);
+      setIsSlideshowOpen(true);
+    };
+
+    const resetTimer = () => {
+      clearTimeout(timerId);
+      timerId = setTimeout(triggerSlideshow, timeoutMs);
+    };
+
+    resetTimer();
+    const events: (keyof WindowEventMap)[] = [
+      'pointerdown',
+      'touchstart',
+      'keydown',
+      'mousemove',
+      'wheel',
+    ];
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
+
+    return () => {
+      clearTimeout(timerId);
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+    };
+  }, [shouldMonitorIdle, idleConfig?.idleTimeoutSec]);
 
   return (
     <div 
@@ -739,6 +796,7 @@ export default function App() {
               onBeforeStart={handleBeforeArenaStart}
               autoStartSignal={autoStartSignal}
               onComplete={handleStageComplete}
+              onPlayingStateChange={setIsArenaBusy}
               isAdminLoggedIn={isFullAdmin}
               primaryColor={primaryColor}
             />
@@ -889,7 +947,7 @@ export default function App() {
         <StageResultModal
           level={currentLevel}
           stats={lastStageStats}
-          onPlayAgain={handleRestartArena}
+          onReturnHome={handleReturnToHome}
           onNextLevel={hasNextLevel ? handleNextLevel : undefined}
           onGoToLeaderboard={() => {
             setShowResultModal(false);
@@ -902,9 +960,6 @@ export default function App() {
               handleEquipTheme(prize.value as FigureTheme);
             }
           }}
-          onSubmitScore={handleSubmitScore}
-          defaultPlayerName={playerStats.playerName}
-          defaultCountry={playerStats.country}
           endGameImage={adminSettings.endGameImage}
           branding={adminSettings.branding}
         />
@@ -986,7 +1041,27 @@ export default function App() {
         staffUsers={staffUsers}
         onSaveStaffUser={handleSaveStaffUser}
         onDeleteStaffUser={handleDeleteStaffUser}
+        onPreviewSlideshow={() => {
+          setShowAdminDashboardModal(false);
+          setShowResultModal(false);
+          setShowRegistrationModal(false);
+          setActiveTab('arena');
+          setArenaKey((k) => k + 1);
+          setIsSlideshowOpen(true);
+        }}
       />
+
+      {/* Idle Slideshow Attract Screen (Image / Video when nobody is playing) */}
+      {adminSettings.idleSlideshow && (
+        <IdleSlideshowOverlay
+          isOpen={isSlideshowOpen}
+          config={adminSettings.idleSlideshow}
+          primaryColor={primaryColor}
+          logo={adminSettings.logo}
+          onDismiss={() => setIsSlideshowOpen(false)}
+        />
+      )}
+
       {/* PWA Offline Banner */}
       <OfflineIndicator />
     </div>

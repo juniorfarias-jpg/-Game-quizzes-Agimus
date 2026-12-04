@@ -221,6 +221,30 @@ export interface PdfReportConfig {
   customFooterText: string;
 }
 
+export type IdleSlideMediaType = 'image' | 'video';
+
+export interface IdleSlideItem {
+  id: string;
+  type: IdleSlideMediaType;
+  url: string;
+  localMediaId?: string;
+  title?: string;
+  subtitle?: string;
+  durationSec?: number;
+  active: boolean;
+}
+
+export interface IdleSlideshowConfig {
+  enabled: boolean;
+  idleTimeoutSec: number;
+  defaultSlideDurationSec: number;
+  muteVideo: boolean;
+  showTouchPrompt: boolean;
+  touchPromptText: string;
+  fitMode: 'cover' | 'contain';
+  slides: IdleSlideItem[];
+}
+
 export interface AppAdminSettings {
   passwordHash: string; // Master administrator password
   lockEntireAppWithPassword: boolean; // Require password to access and play the game
@@ -239,6 +263,7 @@ export interface AppAdminSettings {
   logo: CompanyLogoConfig;
   registration: RegistrationFormConfig;
   pdfReportConfig?: PdfReportConfig;
+  idleSlideshow?: IdleSlideshowConfig;
 }
 
 export interface TargetFigureData {
