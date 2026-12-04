@@ -20,7 +20,7 @@ import { CustomCrosshair } from './CustomCrosshair';
 import { PestSprite, PEST_META } from './PestSprite';
 import { WalkingCats } from './WalkingCats';
 import { getRoomTheme, getRoomSceneImage } from '../utils/roomThemes';
-import { Volume2, VolumeX, RotateCcw, Play, Flame, Target, Zap, ShieldAlert, Sliders, Minimize2, Maximize2, Smartphone, X, Clock } from 'lucide-react';
+import { Volume2, VolumeX, RotateCcw, Play, Flame, Target, Zap, ShieldAlert, Sliders, Minimize2, Smartphone, X } from 'lucide-react';
 
 interface ArenaProps {
   level: LevelConfig;
@@ -31,7 +31,6 @@ interface ArenaProps {
   uiCustomization?: AppCustomizationConfig;
   mobileConfig?: MobileOptimizationConfig;
   screenOrientation?: AppScreenOrientationMode;
-  onInstallOrFrameless?: () => void;
   devOverrides?: DevControlOverrides;
   soundEnabled: boolean;
   onToggleSound: () => void;
@@ -95,7 +94,6 @@ export const Arena: React.FC<ArenaProps> = ({
   uiCustomization,
   mobileConfig,
   screenOrientation = 'vertical',
-  onInstallOrFrameless,
   devOverrides,
   soundEnabled,
   onToggleSound,
@@ -849,23 +847,8 @@ export const Arena: React.FC<ArenaProps> = ({
                 {level.name}
               </div>
               {isTimedStage ? (
-                <div className="text-[11px] sm:text-xs text-slate-300 flex items-center gap-1.5">
-                  <span>Tempo:</span>
-                  <span
-                    className={`font-mono-code font-bold ${
-                      timeLeftSec <= 5
-                        ? 'text-rose-400 animate-pulse'
-                        : timeLeftSec <= 10
-                        ? 'text-amber-400'
-                        : 'text-cyan-400'
-                    }`}
-                  >
-                    {timeLeftSec}s
-                  </span>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-slate-400">
-                    Acertos: <strong className="text-white font-mono-code">{hits}</strong>
-                  </span>
+                <div className="text-[11px] sm:text-xs text-slate-400">
+                  Acertos: <strong className="text-white font-mono-code font-bold">{hits}</strong>
                 </div>
               ) : (
                 <div className="text-[11px] sm:text-xs text-slate-400">
@@ -878,47 +861,9 @@ export const Arena: React.FC<ArenaProps> = ({
           <div />
         )}
 
-        {/* Standalone Timer Pill if HUD Metrics and Stage Info are hidden during timed stage */}
-        {isTimedStage && uiCustomization?.showHudMetrics === false && uiCustomization?.showHudStageInfo === false && (
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-950/80 border border-cyan-500/40">
-            <Clock className={`w-3.5 h-3.5 ${timeLeftSec <= 5 ? 'text-rose-400 animate-pulse' : 'text-cyan-400'}`} />
-            <span className={`font-mono-code text-xs sm:text-sm font-bold ${timeLeftSec <= 5 ? 'text-rose-400' : 'text-white'}`}>
-              {timeLeftSec}s
-            </span>
-          </div>
-        )}
-
         {/* Real-time Reflex Metrics */}
         {uiCustomization?.showHudMetrics !== false && (
           <div className="flex items-center gap-2.5 sm:gap-6">
-            {/* Timed Stage Countdown */}
-            {isTimedStage && (
-              <div className="flex items-center gap-1 sm:gap-2 px-2 py-0.5 rounded-lg bg-slate-950/70 border border-slate-700/70">
-                <Clock
-                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
-                    timeLeftSec <= 5
-                      ? 'text-rose-400 animate-pulse'
-                      : timeLeftSec <= 10
-                      ? 'text-amber-400'
-                      : 'text-cyan-400'
-                  }`}
-                />
-                <div>
-                  <div className="hidden sm:block text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Tempo</div>
-                  <div
-                    className={`font-mono-code text-xs sm:text-sm font-bold tabular-nums ${
-                      timeLeftSec <= 5
-                        ? 'text-rose-400'
-                        : timeLeftSec <= 10
-                        ? 'text-amber-400'
-                        : 'text-white'
-                    }`}
-                  >
-                    {timeLeftSec}s
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Reaction Speed Indicator */}
             <div className="flex items-center gap-1 sm:gap-2">
@@ -1237,18 +1182,6 @@ export const Arena: React.FC<ArenaProps> = ({
                 <div className="text-[11px] text-slate-300 font-mono-code">
                   {uiCustomization?.startHelperText ?? 'Toque no botão para iniciar'}
                 </div>
-              )}
-
-              {uiCustomization?.showInstallFramelessInStart && onInstallOrFrameless && (
-                <button
-                  type="button"
-                  onClick={onInstallOrFrameless}
-                  className="mt-1 px-4 py-2 min-h-[40px] rounded-xl text-xs font-mono-code border border-slate-700/80 bg-slate-900/75 hover:bg-slate-800 transition flex items-center gap-2 whitespace-nowrap"
-                  style={{ color: primaryColor, borderColor: `${primaryColor}44` }}
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Instalar App / Modo Sem Barra</span>
-                </button>
               )}
             </div>
           </div>

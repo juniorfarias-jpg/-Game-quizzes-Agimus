@@ -18,6 +18,7 @@ import { updateAdminPassword } from '../utils/adminStorage';
 import { THEME_PRESETS } from '../utils/brandingPresets';
 import { ROOM_THEMES, getRoomSceneImage } from '../utils/roomThemes';
 import { PestSprite, PEST_META } from './PestSprite';
+import { PWAInstallButton } from './PWAInstallButton';
 import { 
   ShieldCheck, 
   Settings, 
@@ -1669,7 +1670,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       Estilo Minimalista / Evento (Como Imagem)
                     </div>
                     <div className="text-[11px] text-slate-400 mt-1">
-                      Marca d&apos;água gigante no fundo, barra superior só com logo + &quot;Sem Barra&quot;, título customizado e botão START.
+                      Barra superior limpa apenas com o logotipo da empresa, título customizado e botão START.
                     </div>
                   </button>
 
@@ -2019,7 +2020,6 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         ['showNavbarRegistrationButton', 'Botão "Inscrição" no Cabeçalho'],
                         ['showNavbarStars', 'Contador de Estrelas (★) no Cabeçalho'],
                         ['showNavbarSoundButton', 'Botão de Áudio no Cabeçalho'],
-                        ['showFramelessButton', 'Botão "Sem Barra" no Cabeçalho'],
                         ['showNavbarAdminBadge', 'Botão Verde "ADMIN" no Cabeçalho'],
                         ['showNavbarPlayerBadge', 'Crachá do Jogador (Nome / Bandeira) no Cabeçalho'],
                       ] as const
@@ -2063,7 +2063,6 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         ['showBottomAdminBar', 'Barra Inferior de Fases &amp; Atalhos Admin'],
                         ['showStartStageMetadata', 'Fase e Alvos na Tela Inicial'],
                         ['showStartPestLegend', 'Miniaturas das Pragas na Tela Inicial'],
-                        ['showInstallFramelessInStart', 'Botão "Instalar App / Modo Sem Barra" no Início'],
                       ] as const
                     ).map(([key, label]) => (
                       <label
@@ -2088,6 +2087,25 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       </label>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              {/* PWA Standalone Installation Card */}
+              <div className="p-5 bg-slate-900/90 border border-cyan-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-cyan-400" />
+                    <span>Instalar Aplicativo (Sem Barra do Browser)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Instale o jogo no Android, iPhone/iPad ou Windows/Mac como aplicativo nativo (PWA) para abrir em tela cheia sem a barra de endereços do navegador.
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <PWAInstallButton
+                    primaryColor={settingsDraft.branding.primaryColor || '#00d2ff'}
+                    showFallbackGuide
+                  />
                 </div>
               </div>
             </div>
@@ -2430,15 +2448,6 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           {settingsDraft.logo.companyName || 'AGIMUS'}
                         </span>
                       </div>
-                      <span
-                        className="text-[8px] px-1.5 py-0.5 rounded border font-semibold"
-                        style={{
-                          color: settingsDraft.branding.primaryColor,
-                          borderColor: `${settingsDraft.branding.primaryColor}55`,
-                        }}
-                      >
-                        Sem Barra
-                      </span>
                     </div>
 
                     {/* Simulated Mobile Arena Ready Screen */}

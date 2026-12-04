@@ -58,7 +58,8 @@ import { HiddenControlPanel } from './components/HiddenControlPanel';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { RegistrationModal } from './components/RegistrationModal';
-import { Sliders, ShieldCheck, UserPlus, Minimize2, Monitor, Smartphone } from 'lucide-react';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { Sliders, ShieldCheck, UserPlus, Monitor, Smartphone } from 'lucide-react';
 
 const CUSTOM_IMAGE_STORAGE_KEY = 'neuroreflex_custom_image_v1';
 
@@ -101,7 +102,6 @@ export default function App() {
   const [hasRegisteredThisSession, setHasRegisteredThisSession] = useState<boolean>(false);
   const [pendingPlayAfterRegistration, setPendingPlayAfterRegistration] = useState<boolean>(false);
   const [autoStartSignal, setAutoStartSignal] = useState<number>(0);
-  const [isFrameless, setIsFrameless] = useState<boolean>(false);
 
   // Hidden Control Panel & Custom Image states
   const [isControlPanelOpen, setIsControlPanelOpen] = useState<boolean>(false);
@@ -182,20 +182,7 @@ export default function App() {
     }
   }, [adminSettings.uiCustomization?.appTitle]);
 
-  // Toggle Frameless / Fullscreen Kiosk Mode ("Sem Barra")
-  const handleToggleFrameless = useCallback(() => {
-    setIsFrameless((prev) => {
-      const next = !prev;
-      try {
-        if (next && !document.fullscreenElement) {
-          document.documentElement.requestFullscreen?.().catch(() => {});
-        } else if (!next && document.fullscreenElement) {
-          document.exitFullscreen?.().catch(() => {});
-        }
-      } catch {}
-      return next;
-    });
-  }, []);
+  // Sync document title with Admin Customization (line above kept clean)
 
   // Handle Admin Open
   const handleOpenAdmin = () => {
@@ -669,8 +656,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Navbar with dynamic logo, colors & minimal/frameless support */}
-      {!isFrameless && uiCustom?.showNavbar !== false && (
+      {/* Navbar with dynamic logo & colors */}
+      {uiCustom?.showNavbar !== false && (
         <Navbar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
@@ -683,24 +670,10 @@ export default function App() {
           logo={adminSettings.logo}
           branding={adminSettings.branding}
           uiCustomization={uiCustom}
-          isFrameless={isFrameless}
-          onToggleFrameless={handleToggleFrameless}
           onOpenRegistration={() => setShowRegistrationModal(true)}
           mobileAdminGestureEnabled={adminSettings.mobileConfig?.mobileTouchGestureAdmin !== false}
           screenOrientation={screenOrientation}
         />
-      )}
-
-      {/* Discreet floating exit control when in Frameless ("Sem Barra") mode */}
-      {isFrameless && (
-        <button
-          onClick={handleToggleFrameless}
-          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-40 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold bg-slate-900/75 hover:bg-slate-800 border border-slate-700/70 text-slate-300 hover:text-white opacity-60 hover:opacity-100 transition flex items-center gap-1.5 backdrop-blur-sm"
-          title="Mostrar Barra Superior"
-        >
-          <Minimize2 className="w-3.5 h-3.5" />
-          <span>Mostrar Barra</span>
-        </button>
       )}
 
       {/* Main Content Area */}
@@ -723,7 +696,6 @@ export default function App() {
               uiCustomization={uiCustom}
               mobileConfig={adminSettings.mobileConfig}
               screenOrientation={screenOrientation}
-              onInstallOrFrameless={handleToggleFrameless}
               devOverrides={devOverrides}
               soundEnabled={soundEnabled}
               onToggleSound={handleToggleSound}
@@ -973,6 +945,8 @@ export default function App() {
         onDeleteRegistration={handleDeleteRegistration}
         onClearRegistrations={handleClearRegistrations}
       />
+      {/* PWA Offline Banner */}
+      <OfflineIndicator />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import React, { useRef } from 'react';
-import { Crosshair, Trophy, Globe, Play, Volume2, VolumeX, Star, Zap, ShieldCheck, UserPlus, Maximize2, Minimize2 } from 'lucide-react';
+import { Crosshair, Trophy, Globe, Play, Volume2, VolumeX, Star, Zap, ShieldCheck, UserPlus } from 'lucide-react';
 import { PlayerStats, CompanyLogoConfig, BrandingColorsConfig, AppCustomizationConfig, AppScreenOrientationMode } from '../types/game';
+import { PWAInstallButton } from './PWAInstallButton';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface NavbarProps {
   activeTab: 'arena' | 'levels' | 'leaderboard' | 'gallery';
@@ -14,8 +16,6 @@ interface NavbarProps {
   logo?: CompanyLogoConfig;
   branding?: BrandingColorsConfig;
   uiCustomization?: AppCustomizationConfig;
-  isFrameless?: boolean;
-  onToggleFrameless?: () => void;
   onOpenRegistration?: () => void;
   mobileAdminGestureEnabled?: boolean;
   screenOrientation?: AppScreenOrientationMode;
@@ -33,12 +33,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   logo,
   branding,
   uiCustomization,
-  isFrameless = false,
-  onToggleFrameless,
   onOpenRegistration,
   mobileAdminGestureEnabled = true,
   screenOrientation = 'vertical',
 }) => {
+  const { isInstallable, isInstalled, isIOS } = usePWAInstall();
+  const canShowInstallButton = !isInstalled && (isInstallable || isIOS);
   const totalStars = Object.values(stats.levelProgress).reduce((acc, p) => acc + p.stars, 0);
   const primaryColor = branding?.primaryColor || '#00d2ff';
   const headerBg = branding?.headerBgColor || '#060a14';
@@ -233,14 +233,19 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right Status / Controls */}
         {(
+          canShowInstallButton ||
           (isAdminLoggedIn && Boolean(uiCustomization?.showNavbarRegistrationButton) && Boolean(onOpenRegistration)) ||
           Boolean(uiCustomization?.showNavbarStars) ||
           Boolean(uiCustomization?.showNavbarSoundButton) ||
-          (Boolean(uiCustomization?.showFramelessButton) && Boolean(onToggleFrameless)) ||
           (isAdminLoggedIn && Boolean(uiCustomization?.showNavbarAdminBadge)) ||
           Boolean(uiCustomization?.showNavbarPlayerBadge)
         ) && (
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {/* PWA Install Button (hidden automatically once installed without browser bar) */}
+            {canShowInstallButton && (
+              <PWAInstallButton primaryColor={primaryColor} compact />
+            )}
+
             {/* Quick Registration Button */}
             {isAdminLoggedIn && Boolean(uiCustomization?.showNavbarRegistrationButton) && onOpenRegistration && (
               <button
@@ -277,27 +282,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ) : (
                   <VolumeX className="w-4 h-4 text-slate-500" />
                 )}
-              </button>
-            )}
-
-            {/* Frameless / "Sem Barra" Button */}
-            {Boolean(uiCustomization?.showFramelessButton) && onToggleFrameless && (
-              <button
-                onClick={onToggleFrameless}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold border transition whitespace-nowrap"
-                style={{
-                  borderColor: `${primaryColor}55`,
-                  backgroundColor: `${primaryColor}14`,
-                  color: primaryColor,
-                }}
-                title="Alternar Modo Sem Barra / Tela Cheia"
-              >
-                {isFrameless ? (
-                  <Minimize2 className="w-3.5 h-3.5" />
-                ) : (
-                  <Maximize2 className="w-3.5 h-3.5" />
-                )}
-                <span>{isFrameless ? 'Mostrar Barra' : 'Sem Barra'}</span>
               </button>
             )}
 

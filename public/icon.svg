@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#0f1f3d" />
+      <stop offset="100%" stop-color="#060a14" />
+    </radialGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00d2ff" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <circle cx="256" cy="256" r="176" fill="none" stroke="url(#accentGrad)" stroke-width="20" opacity="0.9" />
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#00d2ff" stroke-width="10" stroke-dasharray="28 18" opacity="0.7" />
+  <line x1="256" y1="48" x2="256" y2="116" stroke="#00d2ff" stroke-width="18" stroke-linecap="round" />
+  <line x1="256" y1="396" x2="256" y2="464" stroke="#00d2ff" stroke-width="18" stroke-linecap="round" />
+  <line x1="48" y1="256" x2="116" y2="256" stroke="#00d2ff" stroke-width="18" stroke-linecap="round" />
+  <line x1="396" y1="256" x2="464" y2="256" stroke="#00d2ff" stroke-width="18" stroke-linecap="round" />
+  <polygon points="274,142 192,268 250,268 232,370 322,238 262,238" fill="url(#accentGrad)" />
+</svg>
