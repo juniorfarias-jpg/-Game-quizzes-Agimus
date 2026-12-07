@@ -1,6 +1,7 @@
 import { 
   doc, 
   getDoc, 
+  getDocFromServer,
   setDoc, 
   deleteDoc, 
   collection, 
@@ -11,11 +12,27 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { AppAdminSettings, PlayerRegistration, LeaderboardEntry, StaffUser } from '../types/game';
-import { DEFAULT_ADMIN_SETTINGS, saveAdminSettings } from '../utils/adminStorage';
-import { optimizeAdminSettingsForCloud } from '../utils/localMediaStorage';
+import {
+  DEFAULT_ADMIN_SETTINGS,
+  loadAdminSettings,
+  mergeAdminSettingsWithDefaults,
+  saveAdminSettings,
+} from '../utils/adminStorage';
+import {
+  compressDataUrlToTarget,
+  getLocalMediaBlob,
+  saveLocalMediaBlob,
+} from '../utils/localMediaStorage';
+import {
+  SettingsPatch,
+  applyAdminSettingsPatch,
+  computeAdminSettingsPatch,
+  hasPatchChanges,
+} from '../utils/settingsMerge';
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC_ID = 'global_config';
+const CLOUD_MEDIA_PREFIX = 'cloud://settings/';
 const REGISTRATIONS_COLLECTION = 'registrations';
 const LEADERBOARD_COLLECTION = 'leaderboard';
 const STAFF_USERS_COLLECTION = 'staff_users';
@@ -55,6 +72,20 @@ function logFirestoreError(error: unknown, operationType: OperationType, path: s
   const serialized = JSON.stringify(errInfo);
   console.error('Firestore Error: ', serialized);
   return errInfo.error;
+}
+
+// Startup Firestore connectivity validation
+async function testConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'system', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Firestore offline check: Please check your Firebase configuration.');
+    }
+  }
+}
+if (typeof window !== 'undefined') {
+  testConnection().catch(() => {});
 }
 
 function sanitizeDocId(rawId: string | undefined, prefix: string): string {
@@ -146,6 +177,309 @@ function sanitizeRegistrationForFirestore(reg: PlayerRegistration): PlayerRegist
 }
 
 // -------------------------------------------------------------
+// SHARDED CLOUD MEDIA CACHE & EXTERNALIZATION (/settings/media_*)
+// Eliminates Firestore's 1 MB single-document cap for inserted images
+// -------------------------------------------------------------
+
+interface CachedCloudMedia {
+  dataUrl: string;
+  revision: string;
+}
+
+const cloudMediaCache = new Map<string, CachedCloudMedia>();
+let latestHydratedCloudSettings: AppAdminSettings | null = null;
+let settingsWriteChain: Promise<unknown> = Promise.resolve();
+let didAttemptInitialSeed = false;
+
+function makeMediaFingerprint(dataUrl: string): string {
+  const len = dataUrl.length;
+  const head = dataUrl.slice(0, 24);
+  const tail = dataUrl.slice(-24);
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(len / 64));
+  for (let i = 0; i < len; i += step) {
+    hash ^= dataUrl.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${len}_${(hash >>> 0).toString(36)}_${head.length}${tail.slice(-6)}`;
+}
+
+async function fetchMediaDocDataUrl(
+  docId: string,
+  expectedRevision?: string
+): Promise<string> {
+  const safeId = sanitizeDocId(docId, 'media');
+  const cached = cloudMediaCache.get(safeId);
+  if (cached && (!expectedRevision || cached.revision === expectedRevision)) {
+    return cached.dataUrl;
+  }
+
+  // Try IndexedDB offline cache when revision matches
+  const idbKey = `cloud_media_${safeId}`;
+  if (expectedRevision) {
+    try {
+      const blob = await getLocalMediaBlob(`${idbKey}_${expectedRevision}`);
+      if (blob) {
+        const text = await blob.text();
+        if (text) {
+          cloudMediaCache.set(safeId, { dataUrl: text, revision: expectedRevision });
+          return text;
+        }
+      }
+    } catch {}
+  }
+
+  try {
+    const snap = await getDoc(doc(db, SETTINGS_COLLECTION, safeId));
+    if (snap.exists()) {
+      const data = snap.data() as { dataUrl?: string; revision?: string };
+      if (typeof data?.dataUrl === 'string' && data.dataUrl.length > 0) {
+        const rev = data.revision || expectedRevision || makeMediaFingerprint(data.dataUrl);
+        cloudMediaCache.set(safeId, { dataUrl: data.dataUrl, revision: rev });
+        saveLocalMediaBlob(`${idbKey}_${rev}`, new Blob([data.dataUrl], { type: 'text/plain' })).catch(
+          () => {}
+        );
+        return data.dataUrl;
+      }
+    }
+  } catch (err) {
+    logFirestoreError(err, OperationType.GET, `${SETTINGS_COLLECTION}/${safeId}`);
+  }
+
+  return cached?.dataUrl || '';
+}
+
+async function resolveCloudMediaRef(
+  value: string | undefined,
+  revisions?: Record<string, string>
+): Promise<string | undefined> {
+  if (!value || !value.startsWith(CLOUD_MEDIA_PREFIX)) return value;
+  const docId = value.slice(CLOUD_MEDIA_PREFIX.length);
+  const rev = revisions?.[docId];
+  return await fetchMediaDocDataUrl(docId, rev);
+}
+
+async function hydrateCloudSettingsMedia(raw: AppAdminSettings): Promise<AppAdminSettings> {
+  const json = JSON.stringify(raw);
+  if (!json.includes(CLOUD_MEDIA_PREFIX)) {
+    return raw;
+  }
+
+  const clone: AppAdminSettings = JSON.parse(json);
+  const revisions = clone.mediaRevisions;
+
+  const [
+    logoUrl,
+    targetUrl,
+    endGameUrl,
+    brandingBgUrl,
+    sceneBgUrl,
+    watermarkUrl,
+    slideUrls,
+  ] = await Promise.all([
+    resolveCloudMediaRef(clone.logo?.logoUrl, revisions),
+    resolveCloudMediaRef(clone.customTargetImage?.imageUrl, revisions),
+    resolveCloudMediaRef(clone.endGameImage?.imageUrl, revisions),
+    resolveCloudMediaRef(clone.branding?.backgroundImageUrl, revisions),
+    resolveCloudMediaRef(clone.sceneConfig?.customBackgroundUrl, revisions),
+    resolveCloudMediaRef(clone.uiCustomization?.watermarkUrl, revisions),
+    Promise.all(
+      (clone.idleSlideshow?.slides || []).map((s) =>
+        s.url?.startsWith(CLOUD_MEDIA_PREFIX)
+          ? resolveCloudMediaRef(s.url, revisions)
+          : Promise.resolve(s.url)
+      )
+    ),
+  ]);
+
+  if (logoUrl !== undefined) clone.logo.logoUrl = logoUrl;
+  if (targetUrl !== undefined) clone.customTargetImage.imageUrl = targetUrl;
+  if (endGameUrl !== undefined) clone.endGameImage.imageUrl = endGameUrl;
+  if (brandingBgUrl !== undefined) clone.branding.backgroundImageUrl = brandingBgUrl;
+  if (sceneBgUrl !== undefined) clone.sceneConfig.customBackgroundUrl = sceneBgUrl;
+  if (watermarkUrl !== undefined) clone.uiCustomization.watermarkUrl = watermarkUrl;
+
+  if (clone.idleSlideshow?.slides) {
+    clone.idleSlideshow.slides = clone.idleSlideshow.slides.map((s, idx) => ({
+      ...s,
+      url: slideUrls[idx] ?? s.url,
+    }));
+  }
+
+  return clone;
+}
+
+async function persistSingleMediaSlot(
+  docId: string,
+  rawValue: string | undefined,
+  maxDim: number,
+  revisionsOut: Record<string, string>
+): Promise<string | undefined> {
+  if (!rawValue) return rawValue;
+  if (rawValue.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const existingId = rawValue.slice(CLOUD_MEDIA_PREFIX.length);
+    const cached = cloudMediaCache.get(existingId);
+    if (cached?.revision) {
+      revisionsOut[existingId] = cached.revision;
+    }
+    return rawValue;
+  }
+  if (!rawValue.startsWith('data:image/') || rawValue.length < 2048) {
+    return rawValue;
+  }
+
+  const safeId = sanitizeDocId(docId, 'media');
+  let finalDataUrl = rawValue;
+
+  // Compress ONLY if a single image exceeds Firestore's 1 MB per-doc threshold
+  if (typeof document !== 'undefined' && getUtf8ByteSize(finalDataUrl) > 760_000) {
+    try {
+      finalDataUrl = await compressDataUrlToTarget(finalDataUrl, {
+        maxDimension: maxDim,
+        minDimension: Math.min(maxDim, 960),
+        quality: 0.85,
+        targetBytes: 740_000,
+      });
+    } catch {}
+  }
+
+  if (getUtf8ByteSize(finalDataUrl) > 940_000) {
+    throw new Error(`Imagem "${safeId}" excede o limite de 1 MB mesmo após compressão.`);
+  }
+
+  const fingerprint = makeMediaFingerprint(finalDataUrl);
+  const cached = cloudMediaCache.get(safeId);
+
+  if (cached && cached.dataUrl === finalDataUrl && cached.revision === fingerprint) {
+    revisionsOut[safeId] = cached.revision;
+    return `${CLOUD_MEDIA_PREFIX}${safeId}`;
+  }
+
+  const path = `${SETTINGS_COLLECTION}/${safeId}`;
+  try {
+    await setDoc(doc(db, SETTINGS_COLLECTION, safeId), {
+      dataUrl: finalDataUrl,
+      revision: fingerprint,
+      updatedAt: new Date().toISOString(),
+    });
+    cloudMediaCache.set(safeId, { dataUrl: finalDataUrl, revision: fingerprint });
+    saveLocalMediaBlob(`cloud_media_${safeId}_${fingerprint}`, new Blob([finalDataUrl], { type: 'text/plain' })).catch(
+      () => {}
+    );
+    revisionsOut[safeId] = fingerprint;
+    return `${CLOUD_MEDIA_PREFIX}${safeId}`;
+  } catch (err) {
+    const msg = logFirestoreError(err, OperationType.WRITE, path);
+    throw new Error(msg);
+  }
+}
+
+async function externalizeMediaForCloud(
+  hydrated: AppAdminSettings
+): Promise<{ dehydrated: AppAdminSettings; hydratedNormalized: AppAdminSettings }> {
+  const dehydrated: AppAdminSettings = JSON.parse(JSON.stringify(hydrated));
+  const hydratedNormalized: AppAdminSettings = JSON.parse(JSON.stringify(hydrated));
+  const nextRevisions: Record<string, string> = {};
+
+  dehydrated.logo.logoUrl =
+    (await persistSingleMediaSlot('media_logo', hydrated.logo?.logoUrl, 1280, nextRevisions)) || '';
+  if (dehydrated.logo.logoUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const cached = cloudMediaCache.get('media_logo');
+    if (cached) hydratedNormalized.logo.logoUrl = cached.dataUrl;
+  }
+
+  dehydrated.customTargetImage.imageUrl =
+    (await persistSingleMediaSlot('media_target', hydrated.customTargetImage?.imageUrl, 720, nextRevisions)) || '';
+  if (dehydrated.customTargetImage.imageUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const cached = cloudMediaCache.get('media_target');
+    if (cached) hydratedNormalized.customTargetImage.imageUrl = cached.dataUrl;
+  }
+
+  dehydrated.endGameImage.imageUrl =
+    (await persistSingleMediaSlot('media_endgame', hydrated.endGameImage?.imageUrl, 1440, nextRevisions)) || '';
+  if (dehydrated.endGameImage.imageUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const cached = cloudMediaCache.get('media_endgame');
+    if (cached) hydratedNormalized.endGameImage.imageUrl = cached.dataUrl;
+  }
+
+  dehydrated.branding.backgroundImageUrl = await persistSingleMediaSlot(
+    'media_branding_bg',
+    hydrated.branding?.backgroundImageUrl,
+    1920,
+    nextRevisions
+  );
+  if (dehydrated.branding.backgroundImageUrl?.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const cached = cloudMediaCache.get('media_branding_bg');
+    if (cached) hydratedNormalized.branding.backgroundImageUrl = cached.dataUrl;
+  }
+
+  dehydrated.sceneConfig.customBackgroundUrl = await persistSingleMediaSlot(
+    'media_scene_bg',
+    hydrated.sceneConfig?.customBackgroundUrl,
+    1920,
+    nextRevisions
+  );
+  if (dehydrated.sceneConfig.customBackgroundUrl?.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const cached = cloudMediaCache.get('media_scene_bg');
+    if (cached) hydratedNormalized.sceneConfig.customBackgroundUrl = cached.dataUrl;
+  }
+
+  dehydrated.uiCustomization.watermarkUrl = await persistSingleMediaSlot(
+    'media_watermark',
+    hydrated.uiCustomization?.watermarkUrl,
+    1280,
+    nextRevisions
+  );
+  if (dehydrated.uiCustomization.watermarkUrl?.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const cached = cloudMediaCache.get('media_watermark');
+    if (cached) hydratedNormalized.uiCustomization.watermarkUrl = cached.dataUrl;
+  }
+
+  if (dehydrated.idleSlideshow?.slides && hydratedNormalized.idleSlideshow?.slides) {
+    for (let i = 0; i < dehydrated.idleSlideshow.slides.length; i++) {
+      const slide = dehydrated.idleSlideshow.slides[i];
+      if (slide.type === 'image' && slide.url) {
+        const docId = `media_slide_${sanitizeDocId(slide.id, `s${i}`).slice(0, 50)}`;
+        const ptr = await persistSingleMediaSlot(docId, slide.url, 1920, nextRevisions);
+        if (ptr) {
+          slide.url = ptr;
+          if (ptr.startsWith(CLOUD_MEDIA_PREFIX)) {
+            const cached = cloudMediaCache.get(ptr.slice(CLOUD_MEDIA_PREFIX.length));
+            if (cached && hydratedNormalized.idleSlideshow.slides[i]) {
+              hydratedNormalized.idleSlideshow.slides[i].url = cached.dataUrl;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  dehydrated.mediaRevisions = nextRevisions;
+  hydratedNormalized.mediaRevisions = nextRevisions;
+
+  return { dehydrated, hydratedNormalized };
+}
+
+async function fetchLatestCloudSettings(): Promise<AppAdminSettings | null> {
+  const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
+  try {
+    const snap = await getDocFromServer(docRef);
+    if (!snap.exists()) return null;
+    const mergedRaw = mergeAdminSettingsWithDefaults(snap.data() as Partial<AppAdminSettings>);
+    return await hydrateCloudSettingsMedia(mergedRaw);
+  } catch {
+    try {
+      const snap = await getDoc(docRef);
+      if (!snap.exists()) return null;
+      const mergedRaw = mergeAdminSettingsWithDefaults(snap.data() as Partial<AppAdminSettings>);
+      return await hydrateCloudSettingsMedia(mergedRaw);
+    } catch {
+      return null;
+    }
+  }
+}
+
+// -------------------------------------------------------------
 // SETTINGS SYNC (Real-time multi-device cloud synchronization)
 // -------------------------------------------------------------
 
@@ -159,68 +493,28 @@ export function subscribeToCloudSettings(
       (snapshot) => {
         if (snapshot.exists()) {
           const cloudData = snapshot.data() as Partial<AppAdminSettings>;
-          const merged: AppAdminSettings = {
-            ...DEFAULT_ADMIN_SETTINGS,
-            ...cloudData,
-            adminUsername: (cloudData.adminUsername || DEFAULT_ADMIN_SETTINGS.adminUsername || 'admin').trim() || 'admin',
-            endGameImage: {
-              ...DEFAULT_ADMIN_SETTINGS.endGameImage,
-              ...(cloudData.endGameImage || {}),
-              ctaText:
-                !cloudData.endGameImage?.ctaText ||
-                cloudData.endGameImage.ctaText === 'Começar Novamente' ||
-                cloudData.endGameImage.ctaText === 'Jogar Novamente'
-                  ? 'Voltar à Tela Inicial'
-                  : cloudData.endGameImage.ctaText,
-            },
-            sceneConfig: {
-              ...DEFAULT_ADMIN_SETTINGS.sceneConfig,
-              ...(cloudData.sceneConfig || {}),
-              enabledPests: {
-                ...DEFAULT_ADMIN_SETTINGS.sceneConfig.enabledPests,
-                ...(cloudData.sceneConfig?.enabledPests || {}),
-              },
-            },
-            uiCustomization: {
-              ...DEFAULT_ADMIN_SETTINGS.uiCustomization,
-              ...(cloudData.uiCustomization || {}),
-            },
-            mobileConfig: {
-              ...DEFAULT_ADMIN_SETTINGS.mobileConfig,
-              ...(cloudData.mobileConfig || {}),
-            },
-            branding: {
-              ...DEFAULT_ADMIN_SETTINGS.branding,
-              ...(cloudData.branding || {}),
-            },
-            logo: {
-              ...DEFAULT_ADMIN_SETTINGS.logo,
-              ...(cloudData.logo || {}),
-            },
-            registration: {
-              ...DEFAULT_ADMIN_SETTINGS.registration,
-              ...(cloudData.registration || {}),
-              customFields: Array.isArray(cloudData.registration?.customFields)
-                ? cloudData.registration.customFields
-                : DEFAULT_ADMIN_SETTINGS.registration.customFields,
-            },
-            pdfReportConfig: {
-              ...DEFAULT_ADMIN_SETTINGS.pdfReportConfig!,
-              ...(cloudData.pdfReportConfig || {}),
-            },
-            idleSlideshow: {
-              ...DEFAULT_ADMIN_SETTINGS.idleSlideshow!,
-              ...(cloudData.idleSlideshow || {}),
-              slides: Array.isArray(cloudData.idleSlideshow?.slides)
-                ? cloudData.idleSlideshow.slides
-                : DEFAULT_ADMIN_SETTINGS.idleSlideshow!.slides,
-            },
-          };
-          saveAdminSettings(merged);
-          onUpdate(merged);
-        } else {
-          // Initialize cloud config with defaults
-          saveAdminSettingsToCloud(DEFAULT_ADMIN_SETTINGS).catch(() => {});
+          const normalizedRaw = mergeAdminSettingsWithDefaults(cloudData);
+          hydrateCloudSettingsMedia(normalizedRaw)
+            .then((hydrated) => {
+              latestHydratedCloudSettings = hydrated;
+              saveAdminSettings(hydrated, { broadcast: false });
+              onUpdate(hydrated);
+            })
+            .catch(() => {
+              latestHydratedCloudSettings = normalizedRaw;
+              saveAdminSettings(normalizedRaw, { broadcast: false });
+              onUpdate(normalizedRaw);
+            });
+        } else if (!didAttemptInitialSeed) {
+          didAttemptInitialSeed = true;
+          getDocFromServer(docRef)
+            .then((serverSnap) => {
+              if (!serverSnap.exists()) {
+                const seedSource = mergeAdminSettingsWithDefaults(loadAdminSettings());
+                saveAdminSettingsToCloud(seedSource).catch(() => {});
+              }
+            })
+            .catch(() => {});
         }
       },
       (error) => {
@@ -234,48 +528,118 @@ export function subscribeToCloudSettings(
   }
 }
 
+function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = settingsWriteChain.then(task, task);
+  settingsWriteChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 export async function saveAdminSettingsToCloud(
-  settings: AppAdminSettings
+  settings: AppAdminSettings,
+  baseSettings?: AppAdminSettings
 ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> {
-  let cleanedSettings = stripUndefinedDeep(settings);
+  const cleanedNext = mergeAdminSettingsWithDefaults(stripUndefinedDeep(settings));
+  saveAdminSettings(cleanedNext);
 
-  // Automatically compress embedded raster DataURLs in browser so accumulated images fit comfortably under Firestore's 1MB cap
-  if (typeof document !== 'undefined') {
-    const initialBytes = getUtf8ByteSize(cleanedSettings);
-    if (initialBytes > 320_000) {
-      try {
-        cleanedSettings = stripUndefinedDeep(
-          await optimizeAdminSettingsForCloud(cleanedSettings, 940_000)
-        );
-      } catch {
-        // Keep original cleanedSettings if canvas compression unavailable
-      }
+  return enqueueSettingsWrite(async () => {
+    const effectiveBase = baseSettings || latestHydratedCloudSettings;
+    const localPatch = effectiveBase
+      ? computeAdminSettingsPatch(effectiveBase, cleanedNext)
+      : null;
+
+    if (localPatch && !hasPatchChanges(localPatch) && latestHydratedCloudSettings) {
+      return { synced: true, settings: latestHydratedCloudSettings };
     }
-  }
 
-  saveAdminSettings(cleanedSettings);
+    const latestCloud = await fetchLatestCloudSettings();
 
-  const payload = stripUndefinedDeep({
-    ...cleanedSettings,
-    updatedAt: new Date().toISOString(),
+    let mergedTarget: AppAdminSettings;
+    if (latestCloud && localPatch && hasPatchChanges(localPatch)) {
+      // 3-way merge: apply ONLY fields modified in this tab onto the latest cloud state
+      mergedTarget = applyAdminSettingsPatch(latestCloud, localPatch);
+    } else if (latestCloud && !effectiveBase) {
+      // Protective merge when no baseline exists: never reset an existing custom cloud password
+      mergedTarget = {
+        ...cleanedNext,
+        passwordHash:
+          latestCloud.passwordHash &&
+          latestCloud.passwordHash !== 'admin123' &&
+          cleanedNext.passwordHash === 'admin123'
+            ? latestCloud.passwordHash
+            : cleanedNext.passwordHash,
+      };
+    } else {
+      mergedTarget = cleanedNext;
+    }
+
+    mergedTarget = mergeAdminSettingsWithDefaults(stripUndefinedDeep(mergedTarget));
+
+    try {
+      const { dehydrated, hydratedNormalized } = await externalizeMediaForCloud(mergedTarget);
+      saveAdminSettings(hydratedNormalized);
+
+      const payload = stripUndefinedDeep({
+        ...dehydrated,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const payloadBytes = getUtf8ByteSize(payload);
+      if (payloadBytes > 980_000) {
+        const sizeKb = Math.round(payloadBytes / 1024);
+        const errMsg = `Tamanho das configurações (${sizeKb} KB) excede o limite de 1 MB da nuvem.`;
+        console.warn(errMsg);
+        return { synced: false, error: errMsg, settings: hydratedNormalized };
+      }
+
+      const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
+      await setDoc(docRef, payload);
+      latestHydratedCloudSettings = hydratedNormalized;
+      return { synced: true, settings: hydratedNormalized };
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
+      return { synced: false, error: msg, settings: mergedTarget };
+    }
   });
+}
 
-  const payloadBytes = getUtf8ByteSize(payload);
-  if (payloadBytes > 980_000) {
-    const sizeKb = Math.round(payloadBytes / 1024);
-    const errMsg = `Tamanho das configurações (${sizeKb} KB) excede o limite de 1 MB da nuvem. Use imagens menores ou links (URL).`;
-    console.warn(errMsg);
-    return { synced: false, error: errMsg, settings: cleanedSettings };
-  }
+export async function saveAdminSettingsPatchToCloud(
+  patch: SettingsPatch
+): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> {
+  return enqueueSettingsWrite(async () => {
+    const latestCloud =
+      (await fetchLatestCloudSettings()) ||
+      latestHydratedCloudSettings ||
+      mergeAdminSettingsWithDefaults(loadAdminSettings());
 
-  try {
-    const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
-    await setDoc(docRef, payload);
-    return { synced: true, settings: cleanedSettings };
-  } catch (err) {
-    const msg = logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
-    return { synced: false, error: msg, settings: cleanedSettings };
-  }
+    const mergedTarget = mergeAdminSettingsWithDefaults(
+      stripUndefinedDeep(applyAdminSettingsPatch(latestCloud, patch))
+    );
+
+    try {
+      const { dehydrated, hydratedNormalized } = await externalizeMediaForCloud(mergedTarget);
+      saveAdminSettings(hydratedNormalized);
+
+      const payload = stripUndefinedDeep({
+        ...dehydrated,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
+      await setDoc(docRef, payload);
+      latestHydratedCloudSettings = hydratedNormalized;
+      return { synced: true, settings: hydratedNormalized };
+    } catch (err) {
+      const msg = logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
+      saveAdminSettings(mergedTarget);
+      return { synced: false, error: msg, settings: mergedTarget };
+    }
+  });
 }
 
 // -------------------------------------------------------------

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { 
   AppAdminSettings, 
   LevelConfig, 
@@ -17,7 +17,13 @@ import {
   StaffRole
 } from '../types/game';
 import { LEVELS } from '../utils/levels';
-import { DEFAULT_ADMIN_SETTINGS, updateAdminPassword } from '../utils/adminStorage';
+import { DEFAULT_ADMIN_SETTINGS, saveAdminSettings, updateAdminPassword } from '../utils/adminStorage';
+import {
+  SettingsPatch,
+  applyAdminSettingsPatch,
+  computeAdminSettingsPatch,
+  hasPatchChanges,
+} from '../utils/settingsMerge';
 import { THEME_PRESETS } from '../utils/brandingPresets';
 import { ROOM_THEMES, getRoomSceneImage } from '../utils/roomThemes';
 import { PestSprite, PEST_META } from './PestSprite';
@@ -85,8 +91,13 @@ interface AdminDashboardModalProps {
   currentSession: AuthenticatedStaffSession | null;
   adminSettings: AppAdminSettings;
   onSaveAdminSettings: (
-    settings: AppAdminSettings
+    settings: AppAdminSettings,
+    baseSettings?: AppAdminSettings,
+    options?: { resetArena?: boolean }
   ) => Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> | void;
+  onSaveAdminPatch?: (
+    patch: SettingsPatch
+  ) => Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }>;
   leaderboardEntries: LeaderboardEntry[];
   onDeleteLeaderboardEntry: (id: string) => void;
   onClearLeaderboard: () => void;
@@ -120,6 +131,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   currentSession,
   adminSettings,
   onSaveAdminSettings,
+  onSaveAdminPatch,
   leaderboardEntries,
   onDeleteLeaderboardEntry,
   onClearLeaderboard,
@@ -142,6 +154,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [notification, setNotification] = useState<string | null>(null);
   const [notificationType, setNotificationType] = useState<'success' | 'error'>('success');
   const [mobilePreviewOrientation, setMobilePreviewOrientation] = useState<'portrait' | 'landscape'>('portrait');
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
+
+  const baseSettingsRef = useRef<AppAdminSettings>(adminSettings);
+  const settingsDraftRef = useRef<AppAdminSettings>(settingsDraft);
+  const wasOpenRef = useRef<boolean>(false);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    setNotificationType(type);
+    setNotification(msg);
+    setTimeout(() => setNotification(null), type === 'error' ? 6000 : 3500);
+  }, []);
 
   // Lock Standard Collaborator strictly to the Data Collection & Ranking tab
   useEffect(() => {
@@ -150,10 +174,159 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
   }, [isCollaborator, activeTab]);
 
-  // Sync draft whenever adminSettings changes (e.g. from cloud)
+  // Safe 3-way merge whenever external adminSettings arrives (never discards unsaved tab edits)
   useEffect(() => {
-    setSettingsDraft(adminSettings);
-  }, [adminSettings]);
+    const modalActive = Boolean(isOpen && currentSession);
+    if (!modalActive) {
+      wasOpenRef.current = false;
+      baseSettingsRef.current = adminSettings;
+      settingsDraftRef.current = adminSettings;
+      setSettingsDraft(adminSettings);
+      return;
+    }
+
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      baseSettingsRef.current = adminSettings;
+      settingsDraftRef.current = adminSettings;
+      setSettingsDraft(adminSettings);
+      setSyncStatus('idle');
+      return;
+    }
+
+    const dirtyPatch = computeAdminSettingsPatch(baseSettingsRef.current, settingsDraftRef.current);
+    baseSettingsRef.current = adminSettings;
+    if (!hasPatchChanges(dirtyPatch)) {
+      settingsDraftRef.current = adminSettings;
+      setSettingsDraft(adminSettings);
+    } else {
+      const merged = applyAdminSettingsPatch(adminSettings, dirtyPatch);
+      settingsDraftRef.current = merged;
+      setSettingsDraft(merged);
+    }
+  }, [adminSettings, isOpen, currentSession]);
+
+  const flushChangesToCloud = useCallback(
+    async (
+      explicitDraft?: AppAdminSettings,
+      options?: { silent?: boolean; resetArena?: boolean }
+    ) => {
+      if (!isFullAdmin) return { synced: true };
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+
+      const target = explicitDraft || settingsDraftRef.current;
+      const base = baseSettingsRef.current;
+      const patch = computeAdminSettingsPatch(base, target);
+
+      if (!hasPatchChanges(patch)) {
+        return { synced: true, settings: target };
+      }
+
+      saveAdminSettings(target);
+      setSyncStatus('saving');
+
+      const res = await onSaveAdminSettings(target, base, {
+        resetArena: options?.resetArena,
+      });
+
+      if (res && !res.synced) {
+        setSyncStatus('error');
+        if (!options?.silent) {
+          showToast(
+            `Salvo localmente, mas não gravou na nuvem: ${res.error || 'erro de conexão'}`,
+            'error'
+          );
+        }
+        return res;
+      }
+
+      const saved = res?.settings || target;
+      const inFlightDirty = computeAdminSettingsPatch(target, settingsDraftRef.current);
+      baseSettingsRef.current = saved;
+
+      if (hasPatchChanges(inFlightDirty)) {
+        const nextDraft = applyAdminSettingsPatch(saved, inFlightDirty);
+        settingsDraftRef.current = nextDraft;
+        setSettingsDraft(nextDraft);
+      } else {
+        settingsDraftRef.current = saved;
+        setSettingsDraft(saved);
+      }
+
+      setSyncStatus('saved');
+      return { synced: true, settings: saved };
+    },
+    [isFullAdmin, onSaveAdminSettings, showToast]
+  );
+
+  // Automatic local + debounced cloud persistence so edits across tabs or AI Studio never get lost
+  useEffect(() => {
+    settingsDraftRef.current = settingsDraft;
+    if (!isOpen || !isFullAdmin) return;
+
+    const patch = computeAdminSettingsPatch(baseSettingsRef.current, settingsDraft);
+    if (!hasPatchChanges(patch)) return;
+
+    saveAdminSettings(settingsDraft);
+    setSyncStatus('pending');
+
+    const hasMediaChange = Boolean(
+      (patch.logo && typeof patch.logo === 'object' && 'logoUrl' in patch.logo) ||
+        (patch.customTargetImage &&
+          typeof patch.customTargetImage === 'object' &&
+          'imageUrl' in patch.customTargetImage) ||
+        (patch.endGameImage &&
+          typeof patch.endGameImage === 'object' &&
+          'imageUrl' in patch.endGameImage) ||
+        (patch.branding &&
+          typeof patch.branding === 'object' &&
+          'backgroundImageUrl' in patch.branding) ||
+        (patch.sceneConfig &&
+          typeof patch.sceneConfig === 'object' &&
+          'customBackgroundUrl' in patch.sceneConfig) ||
+        (patch.uiCustomization &&
+          typeof patch.uiCustomization === 'object' &&
+          'watermarkUrl' in patch.uiCustomization) ||
+        (patch.idleSlideshow &&
+          typeof patch.idleSlideshow === 'object' &&
+          'slides' in patch.idleSlideshow)
+    );
+
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
+      flushChangesToCloud(settingsDraftRef.current, { silent: true }).catch(() => {});
+    }, hasMediaChange ? 180 : 1100);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, [settingsDraft, isOpen, isFullAdmin, flushChangesToCloud]);
+
+  // Flush pending edits immediately when switching browser / Google AI Studio tabs
+  useEffect(() => {
+    if (!isOpen || !isFullAdmin) return;
+    const handleFlush = () => {
+      if (document.visibilityState === 'hidden') {
+        flushChangesToCloud(settingsDraftRef.current, { silent: true }).catch(() => {});
+      }
+    };
+    const handlePageHide = () => {
+      flushChangesToCloud(settingsDraftRef.current, { silent: true }).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', handleFlush);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleFlush);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [isOpen, isFullAdmin, flushChangesToCloud]);
 
   // Password change form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -207,10 +380,19 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   if (!isOpen || !currentSession) return null;
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
-    setNotificationType(type);
-    setNotification(msg);
-    setTimeout(() => setNotification(null), type === 'error' ? 6000 : 3500);
+  const handleSwitchTab = (nextTab: DashboardTabId) => {
+    flushChangesToCloud(settingsDraftRef.current, { silent: true }).catch(() => {});
+    setActiveTab(nextTab);
+  };
+
+  const handleSafeClose = async () => {
+    await flushChangesToCloud(settingsDraftRef.current, { silent: true, resetArena: true });
+    onClose();
+  };
+
+  const handleSafeLogout = async () => {
+    await flushChangesToCloud(settingsDraftRef.current, { silent: true, resetArena: true });
+    onLogout();
   };
 
   const handleWatermarkUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -352,15 +534,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   const handleSaveAll = async () => {
-    const res = await onSaveAdminSettings(settingsDraft);
-    if (res?.settings) {
-      setSettingsDraft(res.settings);
-    }
+    const res = await flushChangesToCloud(settingsDraftRef.current, { resetArena: true });
     if (res && !res.synced) {
-      showToast(
-        `Salvo localmente, mas não gravou na nuvem: ${res.error || 'erro de conexão'}`,
-        'error'
-      );
       return;
     }
     showToast('Configurações salvas e sincronizadas na nuvem em tempo real!');
@@ -377,8 +552,14 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         screenOrientation: target,
       },
     };
+    settingsDraftRef.current = updated;
     setSettingsDraft(updated);
-    const res = await onSaveAdminSettings(updated);
+    const res = onSaveAdminPatch
+      ? await onSaveAdminPatch({ uiCustomization: { screenOrientation: target } })
+      : await flushChangesToCloud(updated, { silent: true });
+    if (res?.settings) {
+      baseSettingsRef.current = res.settings;
+    }
     if (res && !res.synced) {
       showToast(
         `Enquadramento alterado localmente, mas falhou ao gravar na nuvem: ${res.error || ''}`,
@@ -465,9 +646,20 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
     const newHash = await hashStaffPassword(newPassword);
     updateAdminPassword(newHash);
-    const updated = { ...settingsDraft, passwordHash: newHash };
+    const updated = { ...settingsDraftRef.current, passwordHash: newHash };
+    settingsDraftRef.current = updated;
     setSettingsDraft(updated);
-    const res = await onSaveAdminSettings(updated);
+
+    const res = onSaveAdminPatch
+      ? await onSaveAdminPatch({ passwordHash: newHash })
+      : await flushChangesToCloud(updated, { silent: true });
+
+    if (res?.settings) {
+      baseSettingsRef.current = res.settings;
+    } else if (res?.synced !== false) {
+      baseSettingsRef.current = { ...baseSettingsRef.current, passwordHash: newHash };
+    }
+
     setPasswordSuccess(true);
     setCurrentPassword('');
     setNewPassword('');
@@ -880,6 +1072,24 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {isFullAdmin && (
               <>
+                <span
+                  className={`px-2 py-1 rounded-lg text-[10px] font-mono-code font-bold border whitespace-nowrap ${
+                    syncStatus === 'error'
+                      ? 'bg-rose-950/80 border-rose-500/50 text-rose-300'
+                      : syncStatus === 'saving' || syncStatus === 'pending'
+                      ? 'bg-amber-950/70 border-amber-500/40 text-amber-300'
+                      : 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                  }`}
+                >
+                  {syncStatus === 'saving'
+                    ? 'Sincronizando...'
+                    : syncStatus === 'pending'
+                    ? 'Salvando...'
+                    : syncStatus === 'error'
+                    ? 'Erro na Nuvem'
+                    : 'Auto-Save Nuvem'}
+                </span>
+
                 <button
                   type="button"
                   onClick={() => handleToggleScreenOrientationImmediate()}
@@ -916,7 +1126,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             )}
 
             <button
-              onClick={onLogout}
+              onClick={handleSafeLogout}
               className="px-3 py-2 text-xs font-semibold text-rose-300 hover:text-white bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800 rounded-lg transition"
               title="Sair da sessão"
             >
@@ -924,7 +1134,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             </button>
 
             <button
-              onClick={onClose}
+              onClick={handleSafeClose}
               className="p-2 text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded-lg transition"
             >
               <X className="w-4 h-4" />
@@ -953,7 +1163,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         {/* Tab Navigation */}
         <div className="px-4 pt-3 border-b border-slate-800/80 flex items-center gap-1.5 overflow-x-auto bg-slate-950/40">
           <button
-            onClick={() => setActiveTab('data')}
+            onClick={() => handleSwitchTab('data')}
             className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
               activeTab === 'data'
                 ? 'border-cyan-400 text-cyan-400'
@@ -967,7 +1177,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           {isFullAdmin && (
             <>
               <button
-                onClick={() => setActiveTab('branding')}
+                onClick={() => handleSwitchTab('branding')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'branding'
                     ? 'border-cyan-400 text-cyan-400'
@@ -979,7 +1189,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('layout')}
+                onClick={() => handleSwitchTab('layout')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'layout'
                     ? 'border-cyan-400 text-cyan-400'
@@ -991,7 +1201,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('mobile')}
+                onClick={() => handleSwitchTab('mobile')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'mobile'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1003,7 +1213,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('registration')}
+                onClick={() => handleSwitchTab('registration')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'registration'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1015,7 +1225,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('levels')}
+                onClick={() => handleSwitchTab('levels')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'levels'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1027,7 +1237,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('image')}
+                onClick={() => handleSwitchTab('image')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'image'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1039,7 +1249,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('endgame')}
+                onClick={() => handleSwitchTab('endgame')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'endgame'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1051,7 +1261,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('slides')}
+                onClick={() => handleSwitchTab('slides')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'slides'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1063,7 +1273,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('leaderboard')}
+                onClick={() => handleSwitchTab('leaderboard')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'leaderboard'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1075,7 +1285,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('security')}
+                onClick={() => handleSwitchTab('security')}
                 className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   activeTab === 'security'
                     ? 'border-cyan-400 text-cyan-400'
@@ -1105,9 +1315,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 setSettingsDraft((prev) => ({ ...prev, pdfReportConfig: cfg }))
               }
               onSavePdfConfig={async (cfg) => {
-                const updated = { ...settingsDraft, pdfReportConfig: cfg };
+                const updated = { ...settingsDraftRef.current, pdfReportConfig: cfg };
+                settingsDraftRef.current = updated;
                 setSettingsDraft(updated);
-                const res = await onSaveAdminSettings(updated);
+                const res = onSaveAdminPatch
+                  ? await onSaveAdminPatch({ pdfReportConfig: cfg })
+                  : await flushChangesToCloud(updated, { silent: true });
+                if (res?.settings) {
+                  baseSettingsRef.current = res.settings;
+                }
                 if (res && !res.synced) {
                   showToast(`Salvo localmente, erro ao sincronizar PDF na nuvem: ${res.error || ''}`, 'error');
                 } else {
@@ -5422,8 +5638,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   idleSlideshow: nextIdle,
                 }))
               }
-              onPreviewNow={() => {
-                onSaveAdminSettings(settingsDraft);
+              onPreviewNow={async () => {
+                await flushChangesToCloud(settingsDraftRef.current, { silent: true, resetArena: true });
                 onPreviewSlideshow?.();
               }}
               onNotify={showToast}
@@ -6008,7 +6224,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
           <div className="flex items-center gap-2 ml-auto">
             <button
-              onClick={onClose}
+              onClick={handleSafeClose}
               className="px-4 py-2 text-slate-300 hover:text-white bg-slate-900 border border-slate-800 rounded-xl transition"
             >
               Fechar Painel

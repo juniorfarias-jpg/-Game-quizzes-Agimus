@@ -286,6 +286,7 @@ export interface AppAdminSettings {
   registration: RegistrationFormConfig;
   pdfReportConfig?: PdfReportConfig;
   idleSlideshow?: IdleSlideshowConfig;
+  mediaRevisions?: Record<string, string>;
 }
 
 export interface TargetFigureData {

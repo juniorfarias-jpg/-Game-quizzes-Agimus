@@ -34,11 +34,14 @@ import {
 } from './utils/leaderboard';
 import { 
   loadAdminSettings, 
-  saveAdminSettings 
+  saveAdminSettings,
+  hydrateOverflowCachedMedia,
+  subscribeToLocalAdminSettingsUpdates
 } from './utils/adminStorage';
 import { 
   subscribeToCloudSettings, 
-  saveAdminSettingsToCloud, 
+  saveAdminSettingsToCloud,
+  saveAdminSettingsPatchToCloud,
   subscribeToCloudLeaderboard, 
   submitLeaderboardCloud, 
   deleteLeaderboardEntryCloud, 
@@ -54,6 +57,7 @@ import {
   deleteStaffUserCloud,
   updateStaffUserLastLogin
 } from './services/firestoreSync';
+import { SettingsPatch } from './utils/settingsMerge';
 import { Navbar } from './components/Navbar';
 import { Arena } from './components/Arena';
 import { LevelSelect } from './components/LevelSelect';
@@ -147,12 +151,25 @@ export default function App() {
     pestBreakdown?: Record<PestKind, number>;
   } | null>(null);
 
-  // 1. Subscribe to Cloud Settings for Real-Time Multi-Device Sync
+  // 1. Subscribe to Cloud Settings + Cross-Tab Local Updates for Real-Time Sync
   useEffect(() => {
-    const unsubscribe = subscribeToCloudSettings((cloudSettings) => {
+    hydrateOverflowCachedMedia(loadAdminSettings())
+      .then((hydrated) => {
+        setAdminSettings(hydrated);
+      })
+      .catch(() => {});
+
+    const unsubscribeCloud = subscribeToCloudSettings((cloudSettings) => {
       setAdminSettings(cloudSettings);
     });
-    return () => unsubscribe();
+    const unsubscribeLocal = subscribeToLocalAdminSettingsUpdates((localSettings) => {
+      setAdminSettings(localSettings);
+    });
+
+    return () => {
+      unsubscribeCloud();
+      unsubscribeLocal();
+    };
   }, []);
 
   // 2. Subscribe to Cloud Leaderboard for Real-Time Multi-Device Ranking
@@ -295,14 +312,28 @@ export default function App() {
   };
 
   const handleSaveAdminSettings = async (
-    newSettings: AppAdminSettings
+    newSettings: AppAdminSettings,
+    baseSettings?: AppAdminSettings,
+    options?: { resetArena?: boolean }
   ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> => {
     setAdminSettings(newSettings);
-    const res = await saveAdminSettingsToCloud(newSettings);
+    const res = await saveAdminSettingsToCloud(newSettings, baseSettings);
     if (res.settings) {
       setAdminSettings(res.settings);
     }
-    setArenaKey((k) => k + 1);
+    if (options?.resetArena) {
+      setArenaKey((k) => k + 1);
+    }
+    return res;
+  };
+
+  const handleSaveAdminPatch = async (
+    patch: SettingsPatch
+  ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> => {
+    const res = await saveAdminSettingsPatchToCloud(patch);
+    if (res.settings) {
+      setAdminSettings(res.settings);
+    }
     return res;
   };
 
@@ -339,12 +370,15 @@ export default function App() {
   const handleSaveRegistrationConfig = async (
     newConfig: RegistrationFormConfig
   ): Promise<{ synced: boolean; error?: string }> => {
-    const updatedSettings: AppAdminSettings = {
-      ...adminSettings,
+    setAdminSettings((prev) => ({
+      ...prev,
       registration: newConfig,
-    };
-    setAdminSettings(updatedSettings);
-    return await saveAdminSettingsToCloud(updatedSettings);
+    }));
+    const res = await saveAdminSettingsPatchToCloud({ registration: newConfig });
+    if (res.settings) {
+      setAdminSettings(res.settings);
+    }
+    return res;
   };
 
   const handleDeleteRegistration = async (id: string) => {
@@ -696,14 +730,20 @@ export default function App() {
   const isVerticalScreen = screenOrientation === 'vertical';
   const handleToggleScreenOrientation = () => {
     const nextOrientation = isVerticalScreen ? 'horizontal' : 'vertical';
-    const updated: AppAdminSettings = {
-      ...adminSettings,
+    setAdminSettings((prev) => ({
+      ...prev,
       uiCustomization: {
-        ...adminSettings.uiCustomization,
+        ...prev.uiCustomization,
         screenOrientation: nextOrientation,
       },
-    };
-    handleSaveAdminSettings(updated);
+    }));
+    saveAdminSettingsPatchToCloud({
+      uiCustomization: { screenOrientation: nextOrientation },
+    }).then((res) => {
+      if (res.settings) {
+        setAdminSettings(res.settings);
+      }
+    });
   };
   const watermarkImage =
     uiCustom?.watermarkEnabled && uiCustom?.watermarkUrl
@@ -1127,6 +1167,7 @@ export default function App() {
         currentSession={staffSession}
         adminSettings={adminSettings}
         onSaveAdminSettings={handleSaveAdminSettings}
+        onSaveAdminPatch={handleSaveAdminPatch}
         leaderboardEntries={leaderboard}
         onDeleteLeaderboardEntry={handleDeleteLeaderboardEntry}
         onClearLeaderboard={handleClearLeaderboard}
