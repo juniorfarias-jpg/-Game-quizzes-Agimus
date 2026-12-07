@@ -274,6 +274,8 @@ export interface IdleSlideshowConfig {
   showTouchPrompt: boolean;
   touchPromptText: string;
   fitMode: 'cover' | 'contain';
+  showLogo?: boolean;
+  mobileFitContain?: boolean;
   transitionEffect?: IdleSlideTransitionType;
   transitionDurationMs?: number;
   slides: IdleSlideItem[];

@@ -169,6 +169,31 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
   const openedAtRef = useRef<number>(0);
   const transitionSeqRef = useRef<number>(0);
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.innerWidth < 768 ||
+      (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+    );
+  });
+
+  useEffect(() => {
+    const checkViewport = () => {
+      if (typeof window === 'undefined') return;
+      setIsMobileViewport(
+        window.innerWidth < 768 ||
+          (typeof navigator !== 'undefined' &&
+            /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+      );
+    };
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+    window.addEventListener('orientationchange', checkViewport);
+    return () => {
+      window.removeEventListener('resize', checkViewport);
+      window.removeEventListener('orientationchange', checkViewport);
+    };
+  }, []);
 
   const configuredTransition = config.transitionEffect || 'fade';
   const transitionDurationMs = Math.min(1500, Math.max(300, config.transitionDurationMs ?? 700));
@@ -412,7 +437,9 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
 
   if (!isOpen || activeSlides.length === 0) return null;
 
-  const fitClass = config.fitMode === 'contain' ? 'object-contain' : 'object-cover';
+  const effectiveFitContain =
+    config.fitMode === 'contain' || (isMobileViewport && config.mobileFitContain !== false);
+  const fitClass = effectiveFitContain ? 'object-contain' : 'object-cover';
 
   const outgoingEmbed =
     outgoingLayer?.slide.type === 'video' && outgoingLayer.url
@@ -447,14 +474,14 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         <div
           key={`out-${outgoingLayer.key}-${outgoingLayer.slide.id}`}
           style={getTransitionStyles(outgoingLayer.transition, transitionDurationMs, 'outgoing')}
-          className="absolute inset-0 w-full h-full pointer-events-none z-[1] bg-black"
+          className="absolute inset-0 w-full h-full max-w-full max-h-full overflow-hidden flex items-center justify-center pointer-events-none z-[1] bg-black"
         >
           {outgoingLayer.slide.type === 'image' && (
             <img
               src={outgoingLayer.url}
               alt=""
               draggable={false}
-              className={`w-full h-full ${fitClass}`}
+              className={`w-full h-full max-w-full max-h-full ${fitClass}`}
             />
           )}
           {outgoingLayer.slide.type === 'video' && outgoingEmbed && (
@@ -462,7 +489,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
               src={outgoingEmbed}
               title="Vídeo anterior"
               allow="autoplay; encrypted-media; picture-in-picture"
-              className="w-full h-full border-0"
+              className="w-full h-full max-w-full max-h-full border-0"
             />
           )}
           {outgoingLayer.slide.type === 'video' && !outgoingEmbed && (
@@ -471,7 +498,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
               playsInline
               muted
               autoPlay
-              className={`w-full h-full ${fitClass}`}
+              className={`w-full h-full max-w-full max-h-full ${fitClass}`}
             />
           )}
         </div>
@@ -482,7 +509,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         <div
           key={`in-${enteringEffect.key}-${currentSlide.id}`}
           style={getTransitionStyles(enteringEffect.transition, transitionDurationMs, 'entering')}
-          className="absolute inset-0 w-full h-full pointer-events-none z-[2] bg-black"
+          className="absolute inset-0 w-full h-full max-w-full max-h-full overflow-hidden flex items-center justify-center pointer-events-none z-[2] bg-black"
         >
           {slideType === 'image' && (
             <img
@@ -492,7 +519,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
               onError={() => {
                 setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
               }}
-              className={`w-full h-full ${fitClass}`}
+              className={`w-full h-full max-w-full max-h-full ${fitClass}`}
             />
           )}
 
@@ -501,7 +528,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
               src={externalEmbed}
               title={currentSlide.title || 'Vídeo de apresentação'}
               allow="autoplay; encrypted-media; picture-in-picture"
-              className="w-full h-full border-0"
+              className="w-full h-full max-w-full max-h-full border-0"
             />
           )}
 
@@ -523,7 +550,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
               onError={() => {
                 setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
               }}
-              className={`w-full h-full ${fitClass}`}
+              className={`w-full h-full max-w-full max-h-full ${fitClass}`}
             />
           )}
         </div>
@@ -545,8 +572,8 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none z-10" />
       )}
 
-      {/* Top-Left Company Logo (Transparent background, enlarged) */}
-      {logo?.enabled && logo.logoUrl && (
+      {/* Top-Left Company Logo (Optional via slideshow showLogo toggle) */}
+      {config.showLogo !== false && logo?.enabled && logo.logoUrl && (
         <div className="absolute top-4 left-4 sm:top-7 sm:left-7 z-20 pointer-events-none bg-transparent">
           <img
             src={logo.logoUrl}

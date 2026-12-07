@@ -551,25 +551,41 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs">
-          <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1 text-xs">
+          <label className="flex items-center gap-2 text-slate-300 cursor-pointer p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
             <input
               type="checkbox"
               checked={config.muteVideo !== false}
               onChange={(e) => updateField('muteVideo', e.target.checked)}
-              className="accent-cyan-400"
+              className="accent-cyan-400 shrink-0"
             />
             {config.muteVideo !== false ? (
-              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+              <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             ) : (
-              <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+              <Volume2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             )}
-            <span>Reproduzir vídeos sem som (recomendado para autoplay contínuo)</span>
+            <span>Reproduzir vídeos sem som (autoplay contínuo)</span>
           </label>
 
-          <span className="text-[11px] text-slate-400">
-            Tela limpa sem botão: basta tocar em qualquer lugar do ecrã para sair do slide.
-          </span>
+          <label className="flex items-center gap-2 text-slate-300 cursor-pointer p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
+            <input
+              type="checkbox"
+              checked={config.showLogo !== false}
+              onChange={(e) => updateField('showLogo', e.target.checked)}
+              className="accent-cyan-400 shrink-0"
+            />
+            <span>Exibir logotipo da empresa no slideshow</span>
+          </label>
+
+          <label className="flex items-center gap-2 text-slate-300 cursor-pointer p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
+            <input
+              type="checkbox"
+              checked={config.mobileFitContain !== false}
+              onChange={(e) => updateField('mobileFitContain', e.target.checked)}
+              className="accent-cyan-400 shrink-0"
+            />
+            <span>Ajustar inteiro no telemóvel (não cortar vídeo)</span>
+          </label>
         </div>
 
         {/* Transition Model & Speed Controls */}

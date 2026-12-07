@@ -168,6 +168,8 @@ export const DEFAULT_ADMIN_SETTINGS: AppAdminSettings = {
     showTouchPrompt: false,
     touchPromptText: '',
     fitMode: 'cover',
+    showLogo: true,
+    mobileFitContain: true,
     transitionEffect: 'fade',
     transitionDurationMs: 700,
     slides: [],
