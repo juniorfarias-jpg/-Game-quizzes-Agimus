@@ -200,6 +200,46 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showAdminDashboardModal]);
 
+  // 4b. Kiosk Touch Safeguard: block native context menu on long-press / right-click, image dragging & text selection
+  useEffect(() => {
+    const blockContextMenu = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      return false;
+    };
+
+    const blockDragStart = (e: Event) => {
+      e.preventDefault();
+    };
+
+    const blockSelectStart = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+
+    window.addEventListener('contextmenu', blockContextMenu, { capture: true });
+    document.addEventListener('contextmenu', blockContextMenu, { capture: true });
+    window.addEventListener('dragstart', blockDragStart, { capture: true });
+    document.addEventListener('selectstart', blockSelectStart, { capture: true });
+    window.addEventListener('gesturestart', blockDragStart, { capture: true });
+
+    return () => {
+      window.removeEventListener('contextmenu', blockContextMenu, { capture: true });
+      document.removeEventListener('contextmenu', blockContextMenu, { capture: true });
+      window.removeEventListener('dragstart', blockDragStart, { capture: true });
+      document.removeEventListener('selectstart', blockSelectStart, { capture: true });
+      window.removeEventListener('gesturestart', blockDragStart, { capture: true });
+    };
+  }, []);
+
   // 5. Sync document title with Admin Customization
   useEffect(() => {
     const title = adminSettings.uiCustomization?.appTitle?.trim();
@@ -728,7 +768,8 @@ export default function App() {
 
   return (
     <div 
-      className="relative min-h-[100dvh] text-slate-100 flex flex-col font-sans transition-colors duration-300 selection:bg-cyan-500 selection:text-black overflow-x-hidden"
+      onContextMenu={(e) => e.preventDefault()}
+      className="relative min-h-[100dvh] text-slate-100 flex flex-col font-sans transition-colors duration-300 selection:bg-cyan-500 selection:text-black overflow-x-hidden select-none"
       style={{
         backgroundColor: bgColor,
         ['--theme-primary' as string]: primaryColor,
@@ -972,6 +1013,8 @@ export default function App() {
             progress={playerStats.levelProgress}
             currentLevelId={currentLevelId}
             onSelectLevel={handleSelectLevel}
+            playButtonColor={uiCustom?.playButtonColor}
+            playButtonTextColor={uiCustom?.playButtonTextColor}
           />
         )}
 
@@ -1054,6 +1097,8 @@ export default function App() {
         onClearRegistrations={handleClearRegistrations}
         isAdminLoggedIn={isFullAdmin}
         onOpenAdminLogin={() => setShowAdminLoginModal(true)}
+        playButtonColor={uiCustom?.playButtonColor}
+        playButtonTextColor={uiCustom?.playButtonTextColor}
       />
 
       {/* Admin & Collaborator Login Modal (Triggered via ALT+C or Logo Gesture) */}

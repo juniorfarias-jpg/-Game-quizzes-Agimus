@@ -45,6 +45,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const canShowInstallButton = !isInstalled && (isInstallable || isIOS);
   const totalStars = Object.values(stats.levelProgress).reduce((acc, p) => acc + p.stars, 0);
   const primaryColor = branding?.primaryColor || '#00d2ff';
+  const playBtnColor = uiCustomization?.playButtonColor?.trim() || primaryColor;
+  const playBtnTextColor = uiCustomization?.playButtonTextColor?.trim() || '#020617';
+  const logoHeightPx = Math.min(120, Math.max(40, logo?.logoSizePx ?? 64));
   const headerBg = branding?.headerBgColor || '#060a14';
   const headerStyle = branding?.headerStyle || 'glass';
   const isMinimal = Boolean(uiCustomization?.minimalNavbar);
@@ -113,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       style={headerInlineStyle}
     >
       <div
-        className={`mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 ${
+        className={`mx-auto px-3 sm:px-4 min-h-[68px] sm:min-h-[82px] py-2 flex items-center justify-between gap-2 sm:gap-3 ${
           screenOrientation === 'vertical'
             ? 'w-full portrait:max-w-none landscape:max-w-[560px]'
             : 'max-w-6xl'
@@ -126,14 +129,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           onPointerUp={clearLongPress}
           onPointerCancel={clearLongPress}
           onPointerLeave={clearLongPress}
-          className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group shrink-0 select-none"
+          onContextMenu={(e) => e.preventDefault()}
+          className="flex items-center gap-2 sm:gap-3 cursor-pointer group shrink-0 select-none bg-transparent"
         >
           {logo?.enabled && logo?.logoUrl ? (
-            <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-2.5 sm:gap-3 bg-transparent">
               <img
                 src={logo.logoUrl}
                 alt={logo.companyName || 'Logo'}
-                className="h-9 sm:h-11 max-w-[150px] sm:max-w-[220px] object-contain rounded-lg p-0.5 group-hover:scale-105 transition-transform"
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                className="w-auto max-w-[240px] sm:max-w-[340px] object-contain bg-transparent group-hover:scale-105 transition-transform"
+                style={{ height: `${logoHeightPx}px` }}
               />
               {!isMinimal && (
                 <div className="hidden sm:block">
@@ -185,10 +192,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => onSelectTab('arena')}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap ${
                 activeTab === 'arena'
-                  ? 'text-slate-950 shadow font-bold'
+                  ? 'shadow font-bold'
                   : 'text-slate-400 hover:text-white'
               }`}
-              style={activeTab === 'arena' ? { backgroundColor: primaryColor } : undefined}
+              style={
+                activeTab === 'arena'
+                  ? { backgroundColor: playBtnColor, color: playBtnTextColor }
+                  : undefined
+              }
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>Jogar</span>
@@ -351,9 +362,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 key={tab.id}
                 onClick={() => onSelectTab(tab.id)}
                 className={`flex items-center justify-center gap-1 py-2 px-1 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${
-                  isActive ? 'text-slate-950 font-bold' : 'text-slate-400 hover:text-white'
+                  isActive ? 'font-bold' : 'text-slate-400 hover:text-white'
                 }`}
-                style={isActive ? { backgroundColor: primaryColor } : undefined}
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: tab.id === 'arena' ? playBtnColor : primaryColor,
+                        color: tab.id === 'arena' ? playBtnTextColor : '#020617',
+                      }
+                    : undefined
+                }
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>

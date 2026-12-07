@@ -72,6 +72,7 @@ export interface CompanyLogoConfig {
   logoUrl: string;
   companyName: string;
   subTitle?: string;
+  logoSizePx?: number;
 }
 
 export type CustomFieldType = 'text' | 'number' | 'email' | 'tel' | 'select' | 'checkbox' | 'date';
@@ -187,6 +188,8 @@ export interface AppCustomizationConfig {
   startSubtitle: string;
   startButtonText: string;
   startHelperText: string;
+  playButtonColor?: string;
+  playButtonTextColor?: string;
   showStartStageMetadata: boolean;
   showStartPestLegend: boolean;
   showInstallFramelessInStart: boolean;

@@ -2,22 +2,48 @@
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: #090d16;
     color: #f1f5f9;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-user-drag: none;
     touch-action: manipulation;
-    overscroll-behavior-y: contain;
+    overscroll-behavior: none;
     overflow-x: hidden;
+  }
+
+  * {
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  img,
+  svg,
+  canvas,
+  video {
+    -webkit-user-drag: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  select {
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   button,
   a,
   [role="button"] {
     touch-action: manipulation;
+    -webkit-touch-callout: none;
   }
 
   .font-display {

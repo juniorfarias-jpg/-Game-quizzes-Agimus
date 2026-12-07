@@ -82,6 +82,7 @@ export async function deleteLocalMediaBlob(id: string): Promise<void> {
 
 export interface CompressImageOptions {
   maxDimension?: number;
+  minDimension?: number;
   quality?: number;
   targetBytes?: number;
   preserveAlpha?: boolean;
@@ -95,9 +96,10 @@ export async function compressDataUrlToTarget(
     return rawDataUrl;
   }
 
-  const maxDimension = options.maxDimension ?? 960;
-  const initialQuality = options.quality ?? 0.76;
-  const targetBytes = options.targetBytes ?? 65_000;
+  const maxDimension = options.maxDimension ?? 1280;
+  const minDimension = options.minDimension ?? 480;
+  const initialQuality = options.quality ?? 0.84;
+  const targetBytes = options.targetBytes ?? 140_000;
   const preserveAlpha =
     options.preserveAlpha ??
     (rawDataUrl.startsWith('data:image/png') || rawDataUrl.startsWith('data:image/webp'));
@@ -107,21 +109,24 @@ export async function compressDataUrlToTarget(
     return rawDataUrl;
   }
 
-  // Already compact enough
-  if (rawDataUrl.length <= Math.min(20_000, targetBytes)) {
-    return rawDataUrl;
-  }
-
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const naturalW = img.naturalWidth || 960;
-      const naturalH = img.naturalHeight || 540;
+      const naturalW = img.naturalWidth || maxDimension;
+      const naturalH = img.naturalHeight || maxDimension;
       const longestSide = Math.max(naturalW, naturalH);
 
+      // Keep crisp original intact if it already fits within target size and max dimension
+      if (longestSide <= maxDimension && rawDataUrl.length <= targetBytes) {
+        resolve(rawDataUrl);
+        return;
+      }
+
       let bestResult = rawDataUrl;
-      const dimensionSteps = [1, 0.78, 0.6, 0.45, 0.32];
-      const qualitySteps = [initialQuality, 0.64, 0.52, 0.4, 0.3];
+      const dimensionSteps = [1, 0.85, 0.72, 0.58, 0.45];
+      const qualitySteps = Array.from(
+        new Set([initialQuality, 0.82, 0.74, 0.65, 0.55].map((q) => Math.min(initialQuality, q)))
+      ).sort((a, b) => b - a);
 
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
@@ -131,7 +136,8 @@ export async function compressDataUrlToTarget(
       }
 
       for (const dimFactor of dimensionSteps) {
-        const capDim = Math.max(240, Math.round(maxDimension * dimFactor));
+        const rawCap = Math.round(maxDimension * dimFactor);
+        const capDim = Math.max(Math.min(minDimension, maxDimension), rawCap);
         const scale = Math.min(1, capDim / longestSide);
         const targetW = Math.max(1, Math.round(naturalW * scale));
         const targetH = Math.max(1, Math.round(naturalH * scale));
@@ -139,10 +145,12 @@ export async function compressDataUrlToTarget(
         canvas.width = targetW;
         canvas.height = targetH;
         ctx.clearRect(0, 0, targetW, targetH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, targetW, targetH);
 
         for (const q of qualitySteps) {
-          // Prefer WebP (supports transparency + superior compression)
+          // Prefer WebP (supports full RGBA alpha transparency + superior crispness/size ratio)
           let candidate = canvas.toDataURL('image/webp', q);
           // Fallback if browser ignores WebP and outputs bulky uncompressed PNG
           if (!candidate.startsWith('data:image/webp')) {
@@ -171,9 +179,9 @@ export async function compressDataUrlToTarget(
 
 export async function compressImageToDataUrl(
   file: File,
-  maxDimension = 960,
-  quality = 0.76,
-  targetBytes = 65_000
+  maxDimension = 1280,
+  quality = 0.84,
+  targetBytes = 140_000
 ): Promise<string> {
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -182,7 +190,10 @@ export async function compressImageToDataUrl(
     reader.readAsDataURL(file);
   });
 
-  if (file.type === 'image/svg+xml' || (file.type === 'image/gif' && rawDataUrl.length < 90_000)) {
+  if (
+    file.type === 'image/svg+xml' ||
+    (file.type === 'image/gif' && rawDataUrl.length < 180_000)
+  ) {
     return rawDataUrl;
   }
 
@@ -214,7 +225,7 @@ export async function optimizeAdminSettingsForCloud<
     uiCustomization?: { watermarkUrl?: string };
     idleSlideshow?: { slides?: Array<{ url: string; type: string }> };
   }
->(settings: T, maxTotalBytes = 880_000): Promise<T> {
+>(settings: T, maxTotalBytes = 940_000): Promise<T> {
   const clone: T = JSON.parse(JSON.stringify(settings));
 
   const getSize = (obj: unknown) => {
@@ -228,6 +239,7 @@ export async function optimizeAdminSettingsForCloud<
     get: () => string | undefined;
     set: (val: string) => void;
     maxDim: number;
+    minDim: number;
     budget: number;
   };
 
@@ -239,8 +251,9 @@ export async function optimizeAdminSettingsForCloud<
       set: (v) => {
         if (clone.logo) clone.logo.logoUrl = v;
       },
-      maxDim: 520,
-      budget: 55_000,
+      maxDim: 960,
+      minDim: 480,
+      budget: 120_000,
     });
   }
   if (clone.customTargetImage?.imageUrl?.startsWith('data:image/')) {
@@ -249,8 +262,9 @@ export async function optimizeAdminSettingsForCloud<
       set: (v) => {
         if (clone.customTargetImage) clone.customTargetImage.imageUrl = v;
       },
-      maxDim: 360,
-      budget: 40_000,
+      maxDim: 480,
+      minDim: 240,
+      budget: 60_000,
     });
   }
   if (clone.endGameImage?.imageUrl?.startsWith('data:image/')) {
@@ -259,8 +273,9 @@ export async function optimizeAdminSettingsForCloud<
       set: (v) => {
         if (clone.endGameImage) clone.endGameImage.imageUrl = v;
       },
-      maxDim: 840,
-      budget: 75_000,
+      maxDim: 1280,
+      minDim: 640,
+      budget: 120_000,
     });
   }
   if (clone.branding?.backgroundImageUrl?.startsWith('data:image/')) {
@@ -269,8 +284,9 @@ export async function optimizeAdminSettingsForCloud<
       set: (v) => {
         if (clone.branding) clone.branding.backgroundImageUrl = v;
       },
-      maxDim: 1080,
-      budget: 85_000,
+      maxDim: 1600,
+      minDim: 960,
+      budget: 180_000,
     });
   }
   if (clone.sceneConfig?.customBackgroundUrl?.startsWith('data:image/')) {
@@ -279,8 +295,9 @@ export async function optimizeAdminSettingsForCloud<
       set: (v) => {
         if (clone.sceneConfig) clone.sceneConfig.customBackgroundUrl = v;
       },
-      maxDim: 1080,
-      budget: 85_000,
+      maxDim: 1600,
+      minDim: 960,
+      budget: 180_000,
     });
   }
   if (clone.uiCustomization?.watermarkUrl?.startsWith('data:image/')) {
@@ -289,10 +306,22 @@ export async function optimizeAdminSettingsForCloud<
       set: (v) => {
         if (clone.uiCustomization) clone.uiCustomization.watermarkUrl = v;
       },
-      maxDim: 720,
-      budget: 60_000,
+      maxDim: 960,
+      minDim: 480,
+      budget: 80_000,
     });
   }
+
+  const imageSlides = (clone.idleSlideshow?.slides || []).filter(
+    (s) => s.type === 'image' && s.url?.startsWith('data:image/')
+  );
+  const perSlideBudget =
+    imageSlides.length <= 1
+      ? 360_000
+      : imageSlides.length === 2
+      ? 280_000
+      : Math.max(120_000, Math.floor(620_000 / imageSlides.length));
+
   (clone.idleSlideshow?.slides || []).forEach((slide) => {
     if (slide.type === 'image' && slide.url?.startsWith('data:image/')) {
       slots.push({
@@ -300,20 +329,23 @@ export async function optimizeAdminSettingsForCloud<
         set: (v) => {
           slide.url = v;
         },
-        maxDim: 920,
-        budget: 65_000,
+        maxDim: 1920,
+        minDim: 1280,
+        budget: perSlideBudget,
       });
     }
   });
 
   if (slots.length === 0) return clone;
 
-  // Pass 1: Ensure every embedded DataURL image respects its individual soft budget
+  // Pass 1: Ensure every embedded DataURL image respects its individual high-res budget
   for (const slot of slots) {
     const current = slot.get();
     if (current && current.length > slot.budget) {
       const compressed = await compressDataUrlToTarget(current, {
         maxDimension: slot.maxDim,
+        minDimension: slot.minDim,
+        quality: 0.88,
         targetBytes: slot.budget,
       });
       slot.set(compressed);
@@ -325,15 +357,16 @@ export async function optimizeAdminSettingsForCloud<
   if (currentBytes > maxTotalBytes) {
     const totalImageBytes = slots.reduce((sum, s) => sum + (s.get()?.length || 0), 0);
     const nonImageBytes = Math.max(0, currentBytes - totalImageBytes);
-    const availableForImages = Math.max(120_000, maxTotalBytes - nonImageBytes - 30_000);
-    const perSlotBudget = Math.max(18_000, Math.floor(availableForImages / slots.length));
+    const availableForImages = Math.max(160_000, maxTotalBytes - nonImageBytes - 30_000);
+    const perSlotBudget = Math.max(30_000, Math.floor(availableForImages / slots.length));
 
     for (const slot of slots) {
       const current = slot.get();
       if (current && current.length > perSlotBudget) {
         const tightened = await compressDataUrlToTarget(current, {
-          maxDimension: Math.min(slot.maxDim, 680),
-          quality: 0.65,
+          maxDimension: Math.min(slot.maxDim, 1440),
+          minDimension: Math.min(slot.minDim, 1080),
+          quality: 0.72,
           targetBytes: perSlotBudget,
         });
         slot.set(tightened);

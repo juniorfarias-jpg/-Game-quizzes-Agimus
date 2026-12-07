@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { CompanyLogoConfig, IdleSlideItem, IdleSlideshowConfig } from '../types/game';
 import { getLocalMediaBlob } from '../utils/localMediaStorage';
-import { Play } from 'lucide-react';
 
 interface IdleSlideshowOverlayProps {
   isOpen: boolean;
@@ -162,6 +161,10 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
       role="button"
       tabIndex={0}
       aria-label={config.touchPromptText || 'Toque no ecrã para voltar ao jogo'}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onPointerDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -179,6 +182,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
           key={currentSlide.id}
           src={resolvedUrl}
           alt={currentSlide.title || 'Slide de apresentação'}
+          draggable={false}
           className={`w-full h-full ${fitClass} animate-in fade-in duration-500 pointer-events-none`}
         />
       )}
@@ -209,24 +213,29 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         />
       )}
 
-      {/* Subtle gradient overlays for readability */}
-      <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent pointer-events-none z-10" />
-      <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none z-10" />
+      {/* Bottom gradient overlay only when slide title/subtitle text exists */}
+      {(currentSlide.title || currentSlide.subtitle) && (
+        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none z-10" />
+      )}
 
-      {/* Top-Left Company Logo Badge */}
+      {/* Top-Left Company Logo (Transparent background, enlarged) */}
       {logo?.enabled && logo.logoUrl && (
-        <div className="absolute top-4 left-4 sm:top-6 sm:left-6 z-20 flex items-center gap-3 px-3.5 py-2 rounded-xl bg-slate-950/65 backdrop-blur-md border border-white/10 pointer-events-none">
+        <div className="absolute top-4 left-4 sm:top-7 sm:left-7 z-20 pointer-events-none bg-transparent">
           <img
             src={logo.logoUrl}
             alt={logo.companyName || 'Logo'}
-            className="h-8 sm:h-10 max-w-[140px] object-contain"
+            className="w-auto object-contain bg-transparent"
+            style={{
+              height: `${Math.round(Math.min(180, Math.max(64, (logo.logoSizePx ?? 64) * 1.55)))}px`,
+              maxWidth: 'min(72vw, 440px)',
+            }}
           />
         </div>
       )}
 
       {/* Slide Progress Dots */}
       {activeSlides.length > 1 && (
-        <div className="absolute top-5 right-5 sm:top-7 sm:right-7 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/60 backdrop-blur border border-white/10 pointer-events-none">
+        <div className="absolute top-5 right-5 sm:top-7 sm:right-7 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/55 backdrop-blur border border-white/10 pointer-events-none">
           {activeSlides.map((s, idx) => (
             <span
               key={s.id}
@@ -240,9 +249,9 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         </div>
       )}
 
-      {/* Slide Title & Subtitle + Touch-to-Play CTA */}
-      <div className="absolute inset-x-0 bottom-6 sm:bottom-10 z-20 px-4 flex flex-col items-center text-center gap-4 pointer-events-none">
-        {(currentSlide.title || currentSlide.subtitle) && (
+      {/* Optional Slide Title & Subtitle (No Jogar button on slideshow; tap anywhere exits to home) */}
+      {(currentSlide.title || currentSlide.subtitle) && (
+        <div className="absolute inset-x-0 bottom-6 sm:bottom-10 z-20 px-4 flex flex-col items-center text-center pointer-events-none">
           <div className="max-w-2xl px-4 py-2 rounded-2xl bg-slate-950/55 backdrop-blur-md border border-white/10">
             {currentSlide.title && (
               <h2 className="text-lg sm:text-2xl font-display font-black text-white tracking-wide drop-shadow">
@@ -255,21 +264,8 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
               </p>
             )}
           </div>
-        )}
-
-        {config.showTouchPrompt !== false && (
-          <div
-            className="px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl font-display font-black text-sm sm:text-lg uppercase tracking-wider text-slate-950 flex items-center gap-2.5 shadow-2xl animate-pulse"
-            style={{
-              backgroundColor: primaryColor,
-              boxShadow: `0 0 32px ${primaryColor}88`,
-            }}
-          >
-            <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-slate-950" />
-            <span>{config.touchPromptText?.trim() || 'TOQUE NO ECRÃ PARA JOGAR'}</span>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Fullscreen transparent capture layer above video/iframe so any touch exits immediately */}
       <div className="absolute inset-0 z-30" aria-hidden="true" />

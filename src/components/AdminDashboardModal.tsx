@@ -607,13 +607,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
   };
 
-  // Logo file upload handler
+  // Logo file upload handler (preserves PNG/WebP transparency cleanly)
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     try {
-      const result = await compressImageToDataUrl(file, 520, 0.82, 50_000);
+      const result = await compressImageToDataUrl(file, 960, 0.9, 120_000);
       setSettingsDraft((prev) => ({
         ...prev,
         logo: {
@@ -626,7 +626,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           watermarkUseCompanyLogo: false,
         },
       }));
-      showToast('Logotipo do cabeçalho carregado e comprimido!');
+      showToast('Logotipo carregado em alta qualidade com transparência preservada!');
     } catch {
       showToast('Erro ao carregar logotipo.', 'error');
     }
@@ -1352,6 +1352,163 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Play Button Custom Colors */}
+                <div className="pt-4 border-t border-slate-800/80 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h5 className="text-xs font-bold text-white uppercase tracking-wider font-display">
+                        Cor dos Botões de Jogar
+                      </h5>
+                      <p className="text-[11px] text-slate-400">
+                        Define a cor de destaque e a cor do texto dos botões &quot;Começar Jogo&quot; / &quot;Jogar&quot;.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          uiCustomization: {
+                            ...prev.uiCustomization,
+                            playButtonColor: '',
+                            playButtonTextColor: '#020617',
+                          },
+                        }))
+                      }
+                      className="px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:text-white bg-slate-900 border border-slate-700 rounded-lg transition"
+                    >
+                      Usar Cor Primária do Tema
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                        Cor do Botão de Jogar:
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={
+                            settingsDraft.uiCustomization?.playButtonColor?.trim() ||
+                            settingsDraft.branding.primaryColor
+                          }
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              uiCustomization: {
+                                ...prev.uiCustomization,
+                                playButtonColor: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-9 h-9 rounded-lg cursor-pointer bg-transparent border-0 shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={settingsDraft.uiCustomization?.playButtonColor ?? ''}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              uiCustomization: {
+                                ...prev.uiCustomization,
+                                playButtonColor: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder={settingsDraft.branding.primaryColor}
+                          className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                        Cor do Texto / Ícone do Botão:
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={settingsDraft.uiCustomization?.playButtonTextColor?.trim() || '#020617'}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              uiCustomization: {
+                                ...prev.uiCustomization,
+                                playButtonTextColor: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-9 h-9 rounded-lg cursor-pointer bg-transparent border-0 shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={settingsDraft.uiCustomization?.playButtonTextColor ?? '#020617'}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              uiCustomization: {
+                                ...prev.uiCustomization,
+                                playButtonTextColor: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="#020617"
+                          className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white font-mono-code"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-300">Pré-visualização:</span>
+                      <div
+                        className="px-4 py-2 rounded-xl text-xs font-display font-black uppercase tracking-wider text-center shadow-lg"
+                        style={{
+                          backgroundColor:
+                            settingsDraft.uiCustomization?.playButtonColor?.trim() ||
+                            settingsDraft.branding.primaryColor,
+                          color: settingsDraft.uiCustomization?.playButtonTextColor?.trim() || '#020617',
+                        }}
+                      >
+                        ▶ {settingsDraft.uiCustomization?.startButtonText?.trim() || 'COMEÇAR JOGO'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick swatches */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] text-slate-400">Cores rápidas:</span>
+                    {[
+                      { bg: '#22c55e', fg: '#ffffff', label: 'Verde' },
+                      { bg: '#00d2ff', fg: '#020617', label: 'Ciano' },
+                      { bg: '#ec4899', fg: '#ffffff', label: 'Rosa' },
+                      { bg: '#f59e0b', fg: '#020617', label: 'Laranja' },
+                      { bg: '#ef4444', fg: '#ffffff', label: 'Vermelho' },
+                      { bg: '#6366f1', fg: '#ffffff', label: 'Índigo' },
+                      { bg: '#ffffff', fg: '#020617', label: 'Branco' },
+                    ].map((sw) => (
+                      <button
+                        key={sw.label}
+                        type="button"
+                        onClick={() =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            uiCustomization: {
+                              ...prev.uiCustomization,
+                              playButtonColor: sw.bg,
+                              playButtonTextColor: sw.fg,
+                            },
+                          }))
+                        }
+                        className="px-2 py-1 rounded-md text-[10px] font-bold border border-white/15 transition hover:scale-105"
+                        style={{ backgroundColor: sw.bg, color: sw.fg }}
+                      >
+                        {sw.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* PERSONALIZAÇÃO DO CABEÇALHO (BARRA SUPERIOR / TOPO) */}
@@ -1460,7 +1617,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                             <img
                               src={settingsDraft.logo.logoUrl}
                               alt="Logo Preview"
-                              className="h-8 max-w-[120px] object-contain rounded"
+                              className="h-12 max-w-[190px] object-contain bg-transparent"
                             />
                           ) : (
                             <div
@@ -1693,44 +1850,82 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </div>
                 </div>
 
-                {/* Logo Preview and Actions */}
-                <div className="p-3.5 bg-slate-950/80 border border-slate-800 rounded-xl flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-16 h-14 bg-slate-900 border border-slate-700 rounded-lg flex items-center justify-center p-1 overflow-hidden">
-                      {settingsDraft.logo.logoUrl ? (
-                        <img
-                          src={settingsDraft.logo.logoUrl}
-                          alt="Logo Preview"
-                          className="max-h-full max-w-full object-contain"
-                        />
-                      ) : (
-                        <span className="text-[9px] text-slate-500 font-mono-code text-center">
-                          Sem Logo
-                        </span>
-                      )}
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-white">Visualização do Logotipo</div>
-                      <div className="text-[11px] text-slate-400">
-                        {settingsDraft.logo.logoUrl ? 'Imagem carregada' : 'Usando badge textual padrão'}
+                {/* Logo Size Slider & Transparent Preview */}
+                <div className="p-3.5 bg-slate-950/80 border border-slate-800 rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="min-w-[96px] h-16 border border-slate-700 rounded-lg flex items-center justify-center p-2 overflow-hidden"
+                        style={{
+                          backgroundImage:
+                            'repeating-conic-gradient(#1e293b 0% 25%, #0f172a 0% 50%)',
+                          backgroundSize: '12px 12px',
+                        }}
+                      >
+                        {settingsDraft.logo.logoUrl ? (
+                          <img
+                            src={settingsDraft.logo.logoUrl}
+                            alt="Logo Preview"
+                            className="max-h-full max-w-[160px] object-contain bg-transparent"
+                          />
+                        ) : (
+                          <span className="text-[9px] text-slate-500 font-mono-code text-center">
+                            Sem Logo
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-white">
+                          Logotipo Transparente (Sem Fundo)
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {settingsDraft.logo.logoUrl
+                            ? 'Exibido com fundo transparente no cabeçalho e no slideshow'
+                            : 'Usando badge textual padrão'}
+                        </div>
                       </div>
                     </div>
+
+                    {settingsDraft.logo.logoUrl && (
+                      <button
+                        onClick={() =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            logo: { ...prev.logo, logoUrl: '' },
+                          }))
+                        }
+                        className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remover Logo
+                      </button>
+                    )}
                   </div>
 
-                  {settingsDraft.logo.logoUrl && (
-                    <button
-                      onClick={() =>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="text-slate-300 font-semibold">
+                        Tamanho do Logotipo (Cabeçalho &amp; Slideshow):
+                      </span>
+                      <span className="font-mono-code font-bold text-cyan-400">
+                        {settingsDraft.logo.logoSizePx ?? 64}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={40}
+                      max={120}
+                      step={4}
+                      value={settingsDraft.logo.logoSizePx ?? 64}
+                      onChange={(e) =>
                         setSettingsDraft((prev) => ({
                           ...prev,
-                          logo: { ...prev.logo, logoUrl: '' },
+                          logo: { ...prev.logo, logoSizePx: Number(e.target.value) },
                         }))
                       }
-                      className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Remover Logo
-                    </button>
-                  )}
+                      className="w-full accent-cyan-400 cursor-pointer"
+                    />
+                  </div>
                 </div>
 
                 {/* Upload or Link for Logo */}
@@ -2035,6 +2230,83 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       placeholder="Ex: Toque no botão para iniciar a contagem regressiva"
                       className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                      Cor dos Botões de Jogar:
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={
+                          settingsDraft.uiCustomization?.playButtonColor?.trim() ||
+                          settingsDraft.branding.primaryColor
+                        }
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            uiCustomization: {
+                              ...prev.uiCustomization,
+                              playButtonColor: e.target.value,
+                            },
+                          }))
+                        }
+                        className="w-8 h-8 rounded cursor-pointer bg-transparent border-0 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={settingsDraft.uiCustomization?.playButtonColor ?? ''}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            uiCustomization: {
+                              ...prev.uiCustomization,
+                              playButtonColor: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder={settingsDraft.branding.primaryColor}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white font-mono-code"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                      Cor do Texto do Botão de Jogar:
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={settingsDraft.uiCustomization?.playButtonTextColor?.trim() || '#020617'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            uiCustomization: {
+                              ...prev.uiCustomization,
+                              playButtonTextColor: e.target.value,
+                            },
+                          }))
+                        }
+                        className="w-8 h-8 rounded cursor-pointer bg-transparent border-0 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={settingsDraft.uiCustomization?.playButtonTextColor ?? '#020617'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            uiCustomization: {
+                              ...prev.uiCustomization,
+                              playButtonTextColor: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="#020617"
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-white font-mono-code"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2685,7 +2957,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           <img
                             src={settingsDraft.logo.logoUrl}
                             alt="Logo"
-                            className="h-4 max-w-[70px] object-contain"
+                            className="h-6 max-w-[100px] object-contain bg-transparent"
                           />
                         ) : (
                           <div
@@ -2724,8 +2996,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                               : 'ARENA DE REFLEXOS')}
                         </div>
                         <div
-                          className="mt-1 px-4 py-1.5 rounded-lg text-[10px] font-display font-black text-slate-950 shadow"
-                          style={{ backgroundColor: settingsDraft.branding.primaryColor }}
+                          className="mt-1 px-4 py-1.5 rounded-lg text-[10px] font-display font-black shadow"
+                          style={{
+                            backgroundColor:
+                              settingsDraft.uiCustomization?.playButtonColor?.trim() ||
+                              settingsDraft.branding.primaryColor,
+                            color:
+                              settingsDraft.uiCustomization?.playButtonTextColor?.trim() ||
+                              '#020617',
+                          }}
                         >
                           {settingsDraft.uiCustomization?.startButtonText?.trim() || 'Começar Jogo'}
                         </div>

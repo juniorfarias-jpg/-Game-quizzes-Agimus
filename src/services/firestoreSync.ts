@@ -245,7 +245,7 @@ export async function saveAdminSettingsToCloud(
     if (initialBytes > 320_000) {
       try {
         cleanedSettings = stripUndefinedDeep(
-          await optimizeAdminSettingsForCloud(cleanedSettings, 880_000)
+          await optimizeAdminSettingsForCloud(cleanedSettings, 940_000)
         );
       } catch {
         // Keep original cleanedSettings if canvas compression unavailable

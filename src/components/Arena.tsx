@@ -998,10 +998,11 @@ export const Arena: React.FC<ArenaProps> = ({
       <div
         ref={arenaRef}
         onPointerDown={handleArenaMiss}
+        onContextMenu={(e) => e.preventDefault()}
         onMouseEnter={() => setIsHoveringArena(true)}
         onMouseLeave={() => setIsHoveringArena(false)}
         className={`relative ${verticalFramingWidthClass} ${arenaHeightClass} ${
-          gameState === 'playing' ? 'touch-none' : ''
+          gameState === 'playing' ? 'touch-none' : 'touch-manipulation'
         } bg-gradient-to-b from-[#0a0f1d] via-[#070b14] to-[#04070e] border-2 rounded-2xl overflow-hidden select-none cursor-crosshair shadow-2xl transition-transform ${
           screenShake ? 'scale-[0.98] border-red-500 translate-x-1 translate-y-1' : 'border-indigo-500/20'
         }`}
@@ -1012,6 +1013,8 @@ export const Arena: React.FC<ArenaProps> = ({
             <img
               src={activeRoomImageUrl}
               alt={`${activeRoomTheme.name} com móveis e gato`}
+              draggable={false}
+              onContextMenu={(e) => e.preventDefault()}
               className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
               referrerPolicy="no-referrer"
             />
@@ -1191,18 +1194,28 @@ export const Arena: React.FC<ArenaProps> = ({
               )}
 
               {/* Primary Start Game Button */}
-              <button
-                type="button"
-                onClick={handleStartGame}
-                className="mt-1 px-8 sm:px-10 py-3.5 sm:py-4 min-h-[48px] rounded-2xl font-display font-black text-base sm:text-xl uppercase tracking-wider text-slate-950 flex items-center gap-3 shadow-2xl hover:scale-105 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-                style={{
-                  backgroundColor: primaryColor,
-                  boxShadow: `0 0 35px ${primaryColor}77`,
-                }}
-              >
-                <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-slate-950" />
-                <span>{uiCustomization?.startButtonText?.trim() || 'Começar Jogo'}</span>
-              </button>
+              {(() => {
+                const startBtnColor = uiCustomization?.playButtonColor?.trim() || primaryColor;
+                const startBtnTextColor = uiCustomization?.playButtonTextColor?.trim() || '#020617';
+                return (
+                  <button
+                    type="button"
+                    onClick={handleStartGame}
+                    className="mt-1 px-8 sm:px-10 py-3.5 sm:py-4 min-h-[48px] rounded-2xl font-display font-black text-base sm:text-xl uppercase tracking-wider flex items-center gap-3 shadow-2xl hover:scale-105 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                    style={{
+                      backgroundColor: startBtnColor,
+                      color: startBtnTextColor,
+                      boxShadow: `0 0 35px ${startBtnColor}77`,
+                    }}
+                  >
+                    <Play
+                      className="w-5 h-5 sm:w-6 sm:h-6"
+                      style={{ color: startBtnTextColor, fill: startBtnTextColor }}
+                    />
+                    <span>{uiCustomization?.startButtonText?.trim() || 'Começar Jogo'}</span>
+                  </button>
+                );
+              })()}
 
               {uiCustomization?.startHelperText !== '' && (
                 <div className="text-[11px] text-slate-300 font-mono-code">

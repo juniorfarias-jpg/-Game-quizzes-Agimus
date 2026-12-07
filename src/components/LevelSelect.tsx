@@ -7,6 +7,8 @@ interface LevelSelectProps {
   progress: Record<number, LevelProgress>;
   currentLevelId: number;
   onSelectLevel: (levelId: number) => void;
+  playButtonColor?: string;
+  playButtonTextColor?: string;
 }
 
 export const LevelSelect: React.FC<LevelSelectProps> = ({
@@ -14,6 +16,8 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
   progress,
   currentLevelId,
   onSelectLevel,
+  playButtonColor,
+  playButtonTextColor,
 }) => {
   const isSingleStageMode = levels.length === 1;
 
@@ -163,7 +167,11 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
                       e.stopPropagation();
                       onSelectLevel(lvl.id);
                     }}
-                    className="px-3.5 py-1.5 flex items-center gap-1.5 text-xs font-semibold text-white bg-cyan-600 hover:bg-cyan-500 rounded-lg transition active:scale-95 shadow-sm"
+                    className="px-3.5 py-1.5 flex items-center gap-1.5 text-xs font-semibold rounded-lg transition active:scale-95 shadow-sm"
+                    style={{
+                      backgroundColor: playButtonColor?.trim() || '#0891b2',
+                      color: playButtonTextColor?.trim() || '#ffffff',
+                    }}
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                     Jogar

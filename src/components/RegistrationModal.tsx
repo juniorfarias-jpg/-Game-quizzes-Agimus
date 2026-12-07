@@ -39,6 +39,8 @@ interface RegistrationModalProps {
   onClearRegistrations?: () => void;
   isAdminLoggedIn?: boolean;
   onOpenAdminLogin?: () => void;
+  playButtonColor?: string;
+  playButtonTextColor?: string;
 }
 
 export const RegistrationModal: React.FC<RegistrationModalProps> = ({
@@ -54,6 +56,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   onDeleteRegistration,
   onClearRegistrations,
   isAdminLoggedIn = false,
+  playButtonColor,
+  playButtonTextColor,
 }) => {
   const [activeTab, setActiveTab] = useState<'form' | 'config' | 'leads'>('form');
 
@@ -378,7 +382,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   <img
                     src={logo.logoUrl}
                     alt={logo.companyName || 'Logo'}
-                    className="h-10 max-w-[120px] object-contain rounded shrink-0"
+                    className="h-14 sm:h-16 w-auto max-w-[220px] object-contain shrink-0 bg-transparent"
                   />
                 ) : (
                   <div
@@ -661,9 +665,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   type="submit"
                   className="w-full py-3 px-5 flex items-center justify-center gap-2 text-sm font-bold rounded-xl transition shadow-lg active:scale-95"
                   style={{
-                    backgroundColor: config.submitButtonColor?.trim() || branding.primaryColor,
-                    color: config.submitButtonTextColor?.trim() || '#020617',
-                    boxShadow: `0 0 20px ${(config.submitButtonColor?.trim() || branding.primaryColor)}55`,
+                    backgroundColor:
+                      config.submitButtonColor?.trim() ||
+                      playButtonColor?.trim() ||
+                      branding.primaryColor,
+                    color:
+                      config.submitButtonTextColor?.trim() ||
+                      playButtonTextColor?.trim() ||
+                      '#020617',
+                    boxShadow: `0 0 20px ${(config.submitButtonColor?.trim() || playButtonColor?.trim() || branding.primaryColor)}55`,
                   }}
                 >
                   <Play className="w-4 h-4 fill-current" />

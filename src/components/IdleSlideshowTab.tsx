@@ -16,7 +16,6 @@ import {
   ArrowDown,
   Upload,
   Link as LinkIcon,
-  Play,
   Clock,
   VolumeX,
   Volume2,
@@ -162,11 +161,14 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           });
           videoCount++;
         } else if (isImageFile(file)) {
-          const dataUrl = await compressImageToDataUrl(file, 920, 0.74, 55_000);
+          const localMediaId = `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${i}`;
+          await saveLocalMediaBlob(localMediaId, file);
+          const dataUrl = await compressImageToDataUrl(file, 1920, 0.88, 320_000);
           added.push({
             id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${i}`,
             type: 'image',
             url: dataUrl,
+            localMediaId,
             title: newTitle.trim() || '',
             subtitle: newSubtitle.trim() || '',
             durationSec: Math.max(2, newDuration || config.defaultSlideDurationSec || 6),
@@ -189,7 +191,7 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           const addedImgKb = added
             .filter((s) => s.type === 'image')
             .reduce((sum, s) => sum + estimateDataUrlKb(s.url), 0);
-          parts.push(`${imageCount} imagem(ns) comprimida(s) (${addedImgKb} KB)`);
+          parts.push(`${imageCount} imagem(ns) em Alta Resolução (${addedImgKb} KB nuvem + original local)`);
         }
         if (videoCount > 0) parts.push(`${videoCount} vídeo(s)`);
         onNotify?.(`${parts.join(' e ')} carregado(s) do computador para o slide!`);
@@ -233,14 +235,16 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
         if (existingSlide.localMediaId) {
           await deleteLocalMediaBlob(existingSlide.localMediaId);
         }
-        const dataUrl = await compressImageToDataUrl(file, 920, 0.74, 55_000);
+        const localMediaId = `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await saveLocalMediaBlob(localMediaId, file);
+        const dataUrl = await compressImageToDataUrl(file, 1920, 0.88, 320_000);
         handleUpdateSlide(targetId, {
           type: 'image',
           url: dataUrl,
-          localMediaId: undefined,
+          localMediaId,
           durationSec: existingSlide.durationSec || config.defaultSlideDurationSec || 6,
         });
-        onNotify?.(`Imagem "${file.name}" carregada e comprimida (${estimateDataUrlKb(dataUrl)} KB)!`);
+        onNotify?.(`Imagem "${file.name}" carregada em Alta Resolução (${estimateDataUrlKb(dataUrl)} KB nuvem + original local)!`);
       } else {
         onNotify?.('Formato inválido. Escolha uma imagem ou vídeo.');
       }
@@ -398,7 +402,7 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           <span>Tempo de Espera &amp; Exibição</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-slate-300 mb-1">
               Iniciar slide após (segundos sem uso):
@@ -460,34 +464,9 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
               <option value="contain">Mostrar Inteiro Sem Cortar (Contain)</option>
             </select>
           </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-              Texto do Botão de Retorno no Slide:
-            </label>
-            <input
-              type="text"
-              value={config.touchPromptText}
-              onChange={(e) => updateField('touchPromptText', e.target.value)}
-              placeholder="TOQUE NO ECRÃ PARA JOGAR"
-              maxLength={60}
-              className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white"
-            />
-          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-5 pt-1 text-xs">
-          <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={config.showTouchPrompt !== false}
-              onChange={(e) => updateField('showTouchPrompt', e.target.checked)}
-              className="accent-cyan-400"
-            />
-            <Play className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Mostrar botão pulsante &quot;Toque no ecrã para jogar&quot;</span>
-          </label>
-
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs">
           <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
             <input
               type="checkbox"
@@ -502,6 +481,10 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
             )}
             <span>Reproduzir vídeos sem som (recomendado para autoplay contínuo)</span>
           </label>
+
+          <span className="text-[11px] text-slate-400">
+            Tela limpa sem botão: basta tocar em qualquer lugar do ecrã para sair do slide.
+          </span>
         </div>
       </div>
 
@@ -721,11 +704,13 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                     >
                       {slide.type === 'video' ? 'VÍDEO' : 'IMAGEM'}
                     </span>
-                    <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[260px]">
-                      {slide.localMediaId
+                    <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[300px]">
+                      {slide.type === 'video' && slide.localMediaId
                         ? 'Vídeo do Computador (Salvo no Dispositivo)'
+                        : slide.type === 'image' && slide.localMediaId
+                        ? `Imagem HD Original + Nuvem (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url.startsWith('data:')
-                        ? `Imagem Comprimida (${estimateDataUrlKb(slide.url)} KB)`
+                        ? `Imagem Nuvem (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url}
                     </span>
                   </div>
