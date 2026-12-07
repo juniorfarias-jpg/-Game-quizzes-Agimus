@@ -230,7 +230,12 @@ async function fetchMediaDocDataUrl(
   }
 
   try {
-    const snap = await getDoc(doc(db, SETTINGS_COLLECTION, safeId));
+    let snap;
+    try {
+      snap = await getDocFromServer(doc(db, SETTINGS_COLLECTION, safeId));
+    } catch {
+      snap = await getDoc(doc(db, SETTINGS_COLLECTION, safeId));
+    }
     if (snap.exists()) {
       const data = snap.data() as { dataUrl?: string; revision?: string };
       if (typeof data?.dataUrl === 'string' && data.dataUrl.length > 0) {
@@ -374,83 +379,188 @@ async function persistSingleMediaSlot(
   }
 }
 
+async function normalizeSingleImageForCloud(
+  docId: string,
+  rawValue: string | undefined,
+  maxDim: number,
+  revisions?: Record<string, string>
+): Promise<string | undefined> {
+  if (!rawValue) return rawValue;
+  if (rawValue.startsWith(CLOUD_MEDIA_PREFIX)) {
+    const existingId = rawValue.slice(CLOUD_MEDIA_PREFIX.length);
+    return await fetchMediaDocDataUrl(existingId, revisions?.[existingId]);
+  }
+  if (!rawValue.startsWith('data:image/') || rawValue.length < 2048) {
+    return rawValue;
+  }
+
+  const safeId = sanitizeDocId(docId, 'media');
+  let finalDataUrl = rawValue;
+
+  if (typeof document !== 'undefined' && getUtf8ByteSize(finalDataUrl) > 760_000) {
+    try {
+      finalDataUrl = await compressDataUrlToTarget(finalDataUrl, {
+        maxDimension: maxDim,
+        minDimension: Math.min(maxDim, 960),
+        quality: 0.85,
+        targetBytes: 740_000,
+      });
+    } catch {}
+  }
+
+  if (getUtf8ByteSize(finalDataUrl) > 940_000) {
+    throw new Error(`Imagem "${safeId}" excede o limite de 1 MB mesmo após compressão.`);
+  }
+
+  return finalDataUrl;
+}
+
 async function externalizeMediaForCloud(
   hydrated: AppAdminSettings
 ): Promise<{ dehydrated: AppAdminSettings; hydratedNormalized: AppAdminSettings }> {
-  const dehydrated: AppAdminSettings = JSON.parse(JSON.stringify(hydrated));
   const hydratedNormalized: AppAdminSettings = JSON.parse(JSON.stringify(hydrated));
-  const nextRevisions: Record<string, string> = {};
+  const revs = hydrated.mediaRevisions;
 
-  dehydrated.logo.logoUrl =
-    (await persistSingleMediaSlot('media_logo', hydrated.logo?.logoUrl, 1280, nextRevisions)) || '';
-  if (dehydrated.logo.logoUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
-    const cached = cloudMediaCache.get('media_logo');
-    if (cached) hydratedNormalized.logo.logoUrl = cached.dataUrl;
-  }
-
-  dehydrated.customTargetImage.imageUrl =
-    (await persistSingleMediaSlot('media_target', hydrated.customTargetImage?.imageUrl, 720, nextRevisions)) || '';
-  if (dehydrated.customTargetImage.imageUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
-    const cached = cloudMediaCache.get('media_target');
-    if (cached) hydratedNormalized.customTargetImage.imageUrl = cached.dataUrl;
-  }
-
-  dehydrated.endGameImage.imageUrl =
-    (await persistSingleMediaSlot('media_endgame', hydrated.endGameImage?.imageUrl, 1440, nextRevisions)) || '';
-  if (dehydrated.endGameImage.imageUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
-    const cached = cloudMediaCache.get('media_endgame');
-    if (cached) hydratedNormalized.endGameImage.imageUrl = cached.dataUrl;
-  }
-
-  dehydrated.branding.backgroundImageUrl = await persistSingleMediaSlot(
+  // Ensure every image slot is hydrated & individually under Firestore's 1 MB single-doc limit
+  hydratedNormalized.logo.logoUrl =
+    (await normalizeSingleImageForCloud('media_logo', hydrated.logo?.logoUrl, 1280, revs)) || '';
+  hydratedNormalized.customTargetImage.imageUrl =
+    (await normalizeSingleImageForCloud('media_target', hydrated.customTargetImage?.imageUrl, 720, revs)) || '';
+  hydratedNormalized.endGameImage.imageUrl =
+    (await normalizeSingleImageForCloud('media_endgame', hydrated.endGameImage?.imageUrl, 1440, revs)) || '';
+  hydratedNormalized.branding.backgroundImageUrl = await normalizeSingleImageForCloud(
     'media_branding_bg',
     hydrated.branding?.backgroundImageUrl,
     1920,
-    nextRevisions
+    revs
   );
-  if (dehydrated.branding.backgroundImageUrl?.startsWith(CLOUD_MEDIA_PREFIX)) {
-    const cached = cloudMediaCache.get('media_branding_bg');
-    if (cached) hydratedNormalized.branding.backgroundImageUrl = cached.dataUrl;
-  }
-
-  dehydrated.sceneConfig.customBackgroundUrl = await persistSingleMediaSlot(
+  hydratedNormalized.sceneConfig.customBackgroundUrl = await normalizeSingleImageForCloud(
     'media_scene_bg',
     hydrated.sceneConfig?.customBackgroundUrl,
     1920,
-    nextRevisions
+    revs
   );
-  if (dehydrated.sceneConfig.customBackgroundUrl?.startsWith(CLOUD_MEDIA_PREFIX)) {
-    const cached = cloudMediaCache.get('media_scene_bg');
-    if (cached) hydratedNormalized.sceneConfig.customBackgroundUrl = cached.dataUrl;
-  }
-
-  dehydrated.uiCustomization.watermarkUrl = await persistSingleMediaSlot(
+  hydratedNormalized.uiCustomization.watermarkUrl = await normalizeSingleImageForCloud(
     'media_watermark',
     hydrated.uiCustomization?.watermarkUrl,
     1280,
-    nextRevisions
+    revs
   );
-  if (dehydrated.uiCustomization.watermarkUrl?.startsWith(CLOUD_MEDIA_PREFIX)) {
-    const cached = cloudMediaCache.get('media_watermark');
-    if (cached) hydratedNormalized.uiCustomization.watermarkUrl = cached.dataUrl;
-  }
 
-  if (dehydrated.idleSlideshow?.slides && hydratedNormalized.idleSlideshow?.slides) {
-    for (let i = 0; i < dehydrated.idleSlideshow.slides.length; i++) {
-      const slide = dehydrated.idleSlideshow.slides[i];
+  if (hydratedNormalized.idleSlideshow?.slides) {
+    for (let i = 0; i < hydratedNormalized.idleSlideshow.slides.length; i++) {
+      const slide = hydratedNormalized.idleSlideshow.slides[i];
       if (slide.type === 'image' && slide.url) {
         const docId = `media_slide_${sanitizeDocId(slide.id, `s${i}`).slice(0, 50)}`;
-        const ptr = await persistSingleMediaSlot(docId, slide.url, 1920, nextRevisions);
-        if (ptr) {
-          slide.url = ptr;
-          if (ptr.startsWith(CLOUD_MEDIA_PREFIX)) {
-            const cached = cloudMediaCache.get(ptr.slice(CLOUD_MEDIA_PREFIX.length));
-            if (cached && hydratedNormalized.idleSlideshow.slides[i]) {
-              hydratedNormalized.idleSlideshow.slides[i].url = cached.dataUrl;
-            }
-          }
+        const normalized = await normalizeSingleImageForCloud(docId, slide.url, 1920, revs);
+        if (normalized) {
+          slide.url = normalized;
         }
       }
+    }
+  }
+
+  const dehydrated: AppAdminSettings = JSON.parse(JSON.stringify(hydratedNormalized));
+  const nextRevisions: Record<string, string> = {};
+
+  // Keep payloads <= 700 KB fully inline in global_config for single-read speed & full client compatibility
+  if (getUtf8ByteSize(dehydrated) <= 700_000) {
+    dehydrated.mediaRevisions = {};
+    hydratedNormalized.mediaRevisions = {};
+    return { dehydrated, hydratedNormalized };
+  }
+
+  // Otherwise shard largest image slots into /settings/media_* until global_config <= 700 KB
+  interface ShardCandidate {
+    docId: string;
+    maxDim: number;
+    get: () => string | undefined;
+    set: (val: string) => void;
+    size: number;
+  }
+
+  const candidates: ShardCandidate[] = [];
+  const pushCandidate = (
+    docId: string,
+    maxDim: number,
+    get: () => string | undefined,
+    set: (val: string) => void
+  ) => {
+    const val = get();
+    if (val && val.startsWith('data:image/') && val.length >= 2048) {
+      candidates.push({ docId, maxDim, get, set, size: val.length });
+    }
+  };
+
+  (dehydrated.idleSlideshow?.slides || []).forEach((slide, i) => {
+    if (slide.type === 'image') {
+      const docId = `media_slide_${sanitizeDocId(slide.id, `s${i}`).slice(0, 50)}`;
+      pushCandidate(
+        docId,
+        1920,
+        () => slide.url,
+        (v) => {
+          slide.url = v;
+        }
+      );
+    }
+  });
+  pushCandidate(
+    'media_branding_bg',
+    1920,
+    () => dehydrated.branding?.backgroundImageUrl,
+    (v) => {
+      dehydrated.branding.backgroundImageUrl = v;
+    }
+  );
+  pushCandidate(
+    'media_scene_bg',
+    1920,
+    () => dehydrated.sceneConfig?.customBackgroundUrl,
+    (v) => {
+      dehydrated.sceneConfig.customBackgroundUrl = v;
+    }
+  );
+  pushCandidate(
+    'media_endgame',
+    1440,
+    () => dehydrated.endGameImage?.imageUrl,
+    (v) => {
+      dehydrated.endGameImage.imageUrl = v;
+    }
+  );
+  pushCandidate(
+    'media_watermark',
+    1280,
+    () => dehydrated.uiCustomization?.watermarkUrl,
+    (v) => {
+      dehydrated.uiCustomization.watermarkUrl = v;
+    }
+  );
+  pushCandidate(
+    'media_logo',
+    1280,
+    () => dehydrated.logo?.logoUrl,
+    (v) => {
+      dehydrated.logo.logoUrl = v;
+    }
+  );
+  pushCandidate(
+    'media_target',
+    720,
+    () => dehydrated.customTargetImage?.imageUrl,
+    (v) => {
+      dehydrated.customTargetImage.imageUrl = v;
+    }
+  );
+
+  candidates.sort((a, b) => b.size - a.size);
+
+  for (const slot of candidates) {
+    if (getUtf8ByteSize(dehydrated) <= 700_000) break;
+    const ptr = await persistSingleMediaSlot(slot.docId, slot.get(), slot.maxDim, nextRevisions);
+    if (ptr) {
+      slot.set(ptr);
     }
   }
 
@@ -539,7 +649,8 @@ function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
 
 export async function saveAdminSettingsToCloud(
   settings: AppAdminSettings,
-  baseSettings?: AppAdminSettings
+  baseSettings?: AppAdminSettings,
+  options?: { force?: boolean }
 ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> {
   const cleanedNext = mergeAdminSettingsWithDefaults(stripUndefinedDeep(settings));
   saveAdminSettings(cleanedNext);
@@ -550,7 +661,7 @@ export async function saveAdminSettingsToCloud(
       ? computeAdminSettingsPatch(effectiveBase, cleanedNext)
       : null;
 
-    if (localPatch && !hasPatchChanges(localPatch) && latestHydratedCloudSettings) {
+    if (!options?.force && localPatch && !hasPatchChanges(localPatch) && latestHydratedCloudSettings) {
       return { synced: true, settings: latestHydratedCloudSettings };
     }
 
@@ -571,6 +682,8 @@ export async function saveAdminSettingsToCloud(
             ? latestCloud.passwordHash
             : cleanedNext.passwordHash,
       };
+    } else if (latestCloud && options?.force) {
+      mergedTarget = applyAdminSettingsPatch(latestCloud, localPatch || {});
     } else {
       mergedTarget = cleanedNext;
     }
@@ -630,12 +743,22 @@ export async function saveAdminSettingsPatchToCloud(
         updatedAt: new Date().toISOString(),
       });
 
+      const payloadBytes = getUtf8ByteSize(payload);
+      if (payloadBytes > 980_000) {
+        const sizeKb = Math.round(payloadBytes / 1024);
+        const errMsg = `Tamanho das configurações (${sizeKb} KB) excede o limite de 1 MB da nuvem.`;
+        return { synced: false, error: errMsg, settings: hydratedNormalized };
+      }
+
       const docRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID);
       await setDoc(docRef, payload);
       latestHydratedCloudSettings = hydratedNormalized;
       return { synced: true, settings: hydratedNormalized };
     } catch (err) {
-      const msg = logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : logFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SETTINGS_DOC_ID}`);
       saveAdminSettings(mergedTarget);
       return { synced: false, error: msg, settings: mergedTarget };
     }

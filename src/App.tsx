@@ -103,6 +103,7 @@ export default function App() {
 
   // Admin & Collaborator Role Sessions (syncs with Firestore Cloud)
   const [adminSettings, setAdminSettings] = useState<AppAdminSettings>(loadAdminSettings);
+  const [confirmedCloudSettings, setConfirmedCloudSettings] = useState<AppAdminSettings>(loadAdminSettings);
   const [staffSession, setStaffSession] = useState<AuthenticatedStaffSession | null>(null);
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>(getLocalStaffUsers);
   const isStaffLoggedIn = Boolean(staffSession);
@@ -153,20 +154,30 @@ export default function App() {
 
   // 1. Subscribe to Cloud Settings + Cross-Tab Local Updates for Real-Time Sync
   useEffect(() => {
+    let isMounted = true;
+    let cloudSnapshotReceived = false;
+
     hydrateOverflowCachedMedia(loadAdminSettings())
       .then((hydrated) => {
+        if (!isMounted || cloudSnapshotReceived) return;
         setAdminSettings(hydrated);
+        setConfirmedCloudSettings(hydrated);
       })
       .catch(() => {});
 
     const unsubscribeCloud = subscribeToCloudSettings((cloudSettings) => {
+      if (!isMounted) return;
+      cloudSnapshotReceived = true;
       setAdminSettings(cloudSettings);
+      setConfirmedCloudSettings(cloudSettings);
     });
     const unsubscribeLocal = subscribeToLocalAdminSettingsUpdates((localSettings) => {
+      if (!isMounted) return;
       setAdminSettings(localSettings);
     });
 
     return () => {
+      isMounted = false;
       unsubscribeCloud();
       unsubscribeLocal();
     };
@@ -314,11 +325,15 @@ export default function App() {
   const handleSaveAdminSettings = async (
     newSettings: AppAdminSettings,
     baseSettings?: AppAdminSettings,
-    options?: { resetArena?: boolean }
+    options?: { resetArena?: boolean; force?: boolean }
   ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> => {
-    setAdminSettings(newSettings);
-    const res = await saveAdminSettingsToCloud(newSettings, baseSettings);
-    if (res.settings) {
+    const res = await saveAdminSettingsToCloud(newSettings, baseSettings, {
+      force: options?.force,
+    });
+    if (res.synced && res.settings) {
+      setAdminSettings(res.settings);
+      setConfirmedCloudSettings(res.settings);
+    } else if (res.settings) {
       setAdminSettings(res.settings);
     }
     if (options?.resetArena) {
@@ -331,7 +346,10 @@ export default function App() {
     patch: SettingsPatch
   ): Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> => {
     const res = await saveAdminSettingsPatchToCloud(patch);
-    if (res.settings) {
+    if (res.synced && res.settings) {
+      setAdminSettings(res.settings);
+      setConfirmedCloudSettings(res.settings);
+    } else if (res.settings) {
       setAdminSettings(res.settings);
     }
     return res;
@@ -370,13 +388,15 @@ export default function App() {
   const handleSaveRegistrationConfig = async (
     newConfig: RegistrationFormConfig
   ): Promise<{ synced: boolean; error?: string }> => {
-    setAdminSettings((prev) => ({
-      ...prev,
-      registration: newConfig,
-    }));
     const res = await saveAdminSettingsPatchToCloud({ registration: newConfig });
-    if (res.settings) {
+    if (res.synced && res.settings) {
       setAdminSettings(res.settings);
+      setConfirmedCloudSettings(res.settings);
+    } else {
+      setAdminSettings((prev) => ({
+        ...prev,
+        registration: newConfig,
+      }));
     }
     return res;
   };
@@ -740,7 +760,10 @@ export default function App() {
     saveAdminSettingsPatchToCloud({
       uiCustomization: { screenOrientation: nextOrientation },
     }).then((res) => {
-      if (res.settings) {
+      if (res.synced && res.settings) {
+        setAdminSettings(res.settings);
+        setConfirmedCloudSettings(res.settings);
+      } else if (res.settings) {
         setAdminSettings(res.settings);
       }
     });
@@ -1166,6 +1189,7 @@ export default function App() {
         onLogout={handleAdminLogout}
         currentSession={staffSession}
         adminSettings={adminSettings}
+        confirmedCloudSettings={confirmedCloudSettings}
         onSaveAdminSettings={handleSaveAdminSettings}
         onSaveAdminPatch={handleSaveAdminPatch}
         leaderboardEntries={leaderboard}

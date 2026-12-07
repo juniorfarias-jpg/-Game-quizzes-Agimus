@@ -704,11 +704,11 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                     >
                       {slide.type === 'video' ? 'VÍDEO' : 'IMAGEM'}
                     </span>
-                    <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[300px]">
+                    <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[360px]">
                       {slide.type === 'video' && slide.localMediaId
-                        ? 'Vídeo do Computador (Salvo no Dispositivo)'
+                        ? 'Vídeo Local (só neste navegador — para outros navegadores, use URL)'
                         : slide.type === 'image' && slide.localMediaId
-                        ? `Imagem HD Original + Nuvem (${estimateDataUrlKb(slide.url)} KB)`
+                        ? `Imagem HD Nuvem (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url.startsWith('data:')
                         ? `Imagem Nuvem (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url}

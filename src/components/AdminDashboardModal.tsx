@@ -90,10 +90,11 @@ interface AdminDashboardModalProps {
   onLogout: () => void;
   currentSession: AuthenticatedStaffSession | null;
   adminSettings: AppAdminSettings;
+  confirmedCloudSettings?: AppAdminSettings;
   onSaveAdminSettings: (
     settings: AppAdminSettings,
     baseSettings?: AppAdminSettings,
-    options?: { resetArena?: boolean }
+    options?: { resetArena?: boolean; force?: boolean }
   ) => Promise<{ synced: boolean; error?: string; settings?: AppAdminSettings }> | void;
   onSaveAdminPatch?: (
     patch: SettingsPatch
@@ -130,6 +131,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   onLogout,
   currentSession,
   adminSettings,
+  confirmedCloudSettings,
   onSaveAdminSettings,
   onSaveAdminPatch,
   leaderboardEntries,
@@ -146,6 +148,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 }) => {
   const isFullAdmin = currentSession?.role === 'admin';
   const isCollaborator = currentSession?.role === 'collaborator';
+  const cloudBaseline = confirmedCloudSettings || adminSettings;
 
   const [activeTab, setActiveTab] = useState<DashboardTabId>(
     isCollaborator ? 'data' : 'data'
@@ -156,7 +159,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [mobilePreviewOrientation, setMobilePreviewOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [syncStatus, setSyncStatus] = useState<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
 
-  const baseSettingsRef = useRef<AppAdminSettings>(adminSettings);
+  const baseSettingsRef = useRef<AppAdminSettings>(cloudBaseline);
   const settingsDraftRef = useRef<AppAdminSettings>(settingsDraft);
   const wasOpenRef = useRef<boolean>(false);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,12 +177,12 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }
   }, [isCollaborator, activeTab]);
 
-  // Safe 3-way merge whenever external adminSettings arrives (never discards unsaved tab edits)
+  // Safe 3-way merge whenever confirmed cloud state arrives (never advances baseline on unconfirmed local writes)
   useEffect(() => {
     const modalActive = Boolean(isOpen && currentSession);
     if (!modalActive) {
       wasOpenRef.current = false;
-      baseSettingsRef.current = adminSettings;
+      baseSettingsRef.current = cloudBaseline;
       settingsDraftRef.current = adminSettings;
       setSettingsDraft(adminSettings);
       return;
@@ -187,29 +190,30 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
-      baseSettingsRef.current = adminSettings;
+      baseSettingsRef.current = cloudBaseline;
       settingsDraftRef.current = adminSettings;
       setSettingsDraft(adminSettings);
-      setSyncStatus('idle');
+      const pendingPatch = computeAdminSettingsPatch(cloudBaseline, adminSettings);
+      setSyncStatus(hasPatchChanges(pendingPatch) ? 'pending' : 'idle');
       return;
     }
 
     const dirtyPatch = computeAdminSettingsPatch(baseSettingsRef.current, settingsDraftRef.current);
-    baseSettingsRef.current = adminSettings;
+    baseSettingsRef.current = cloudBaseline;
     if (!hasPatchChanges(dirtyPatch)) {
-      settingsDraftRef.current = adminSettings;
-      setSettingsDraft(adminSettings);
+      settingsDraftRef.current = cloudBaseline;
+      setSettingsDraft(cloudBaseline);
     } else {
-      const merged = applyAdminSettingsPatch(adminSettings, dirtyPatch);
+      const merged = applyAdminSettingsPatch(cloudBaseline, dirtyPatch);
       settingsDraftRef.current = merged;
       setSettingsDraft(merged);
     }
-  }, [adminSettings, isOpen, currentSession]);
+  }, [cloudBaseline, adminSettings, isOpen, currentSession]);
 
   const flushChangesToCloud = useCallback(
     async (
       explicitDraft?: AppAdminSettings,
-      options?: { silent?: boolean; resetArena?: boolean }
+      options?: { silent?: boolean; resetArena?: boolean; force?: boolean }
     ) => {
       if (!isFullAdmin) return { synced: true };
       if (autoSaveTimerRef.current) {
@@ -221,7 +225,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       const base = baseSettingsRef.current;
       const patch = computeAdminSettingsPatch(base, target);
 
-      if (!hasPatchChanges(patch)) {
+      if (!options?.force && !hasPatchChanges(patch)) {
         return { synced: true, settings: target };
       }
 
@@ -230,6 +234,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
       const res = await onSaveAdminSettings(target, base, {
         resetArena: options?.resetArena,
+        force: options?.force,
       });
 
       if (res && !res.synced) {
@@ -534,7 +539,10 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   const handleSaveAll = async () => {
-    const res = await flushChangesToCloud(settingsDraftRef.current, { resetArena: true });
+    const res = await flushChangesToCloud(settingsDraftRef.current, {
+      resetArena: true,
+      force: true,
+    });
     if (res && !res.synced) {
       return;
     }

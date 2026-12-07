@@ -29,7 +29,9 @@ interface RegistrationModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: RegistrationFormConfig;
-  onSaveConfig: (newConfig: RegistrationFormConfig) => void;
+  onSaveConfig: (
+    newConfig: RegistrationFormConfig
+  ) => Promise<{ synced: boolean; error?: string } | void> | void;
   logo: CompanyLogoConfig;
   branding: BrandingColorsConfig;
   initialPlayerName: string;
@@ -74,6 +76,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   // Draft config for the config tab
   const [draftConfig, setDraftConfig] = useState<RegistrationFormConfig>(config);
   const [savedNotification, setSavedNotification] = useState(false);
+  const [saveErrorNotification, setSaveErrorNotification] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftConfig(config);
@@ -214,8 +217,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     onCompleteRegistration(newReg);
   };
 
-  const handleSaveConfig = () => {
-    onSaveConfig(draftConfig);
+  const handleSaveConfig = async () => {
+    setSaveErrorNotification(null);
+    const res = await onSaveConfig(draftConfig);
+    if (res && res.synced === false) {
+      setSaveErrorNotification(res.error || 'Falha ao sincronizar com a nuvem.');
+      setTimeout(() => setSaveErrorNotification(null), 5000);
+      return;
+    }
     setSavedNotification(true);
     setTimeout(() => setSavedNotification(false), 2500);
   };
@@ -710,6 +719,13 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 <div className="p-2.5 bg-emerald-950 border border-emerald-500/60 rounded-xl text-xs text-emerald-300 flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-400" />
                   <span>Configurações do formulário salvas na nuvem!</span>
+                </div>
+              )}
+
+              {saveErrorNotification && (
+                <div className="p-2.5 bg-rose-950 border border-rose-500/60 rounded-xl text-xs text-rose-300 flex items-center gap-2">
+                  <X className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>Erro ao gravar na nuvem: {saveErrorNotification}</span>
                 </div>
               )}
 
