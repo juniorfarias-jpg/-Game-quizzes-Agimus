@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { IdleSlideItem, IdleSlideMediaType, IdleSlideshowConfig } from '../types/game';
+import {
+  IdleSlideItem,
+  IdleSlideMediaType,
+  IdleSlideshowConfig,
+  IdleSlideTransitionType,
+} from '../types/game';
 import {
   compressImageToDataUrl,
   deleteLocalMediaBlob,
@@ -26,7 +31,24 @@ import {
   Volume2,
   Eye,
   FolderOpen,
+  Sparkles,
 } from 'lucide-react';
+
+const TRANSITION_PRESETS: Array<{
+  id: IdleSlideTransitionType;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'fade', label: 'Fade Suave', desc: 'Dissolver elegante entre slides' },
+  { id: 'slide_left', label: 'Deslizar Lado', desc: 'Entrada lateral contínua' },
+  { id: 'slide_up', label: 'Deslizar Subir', desc: 'Sobe sobre o slide anterior' },
+  { id: 'zoom_in', label: 'Zoom Entrada', desc: 'Aproximação suave cinemática' },
+  { id: 'zoom_out', label: 'Zoom Abertura', desc: 'Recuo amplo ao encaixar' },
+  { id: 'blur_dissolve', label: 'Desfoque Blur', desc: 'Foco ótico suave na troca' },
+  { id: 'flip_3d', label: 'Rotação 3D', desc: 'Virada de ecrã em perspetiva' },
+  { id: 'random', label: 'Variada (Aleatória)', desc: 'Alterna os efeitos a cada slide' },
+  { id: 'none', label: 'Corte Direto', desc: 'Sem animação na transição' },
+];
 
 interface IdleSlideshowTabProps {
   config: IdleSlideshowConfig;
@@ -548,6 +570,80 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           <span className="text-[11px] text-slate-400">
             Tela limpa sem botão: basta tocar em qualquer lugar do ecrã para sair do slide.
           </span>
+        </div>
+
+        {/* Transition Model & Speed Controls */}
+        <div className="pt-3 border-t border-slate-800/80 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-white uppercase tracking-wider font-display flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Modelo de Transição (Imagens e Vídeos)</span>
+            </div>
+
+            {(config.transitionEffect || 'fade') !== 'none' && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-400">Velocidade:</span>
+                {[
+                  { ms: 400, label: 'Rápida' },
+                  { ms: 700, label: 'Suave' },
+                  { ms: 1100, label: 'Cinemática' },
+                ].map((opt) => {
+                  const activeMs = (config.transitionDurationMs ?? 700) === opt.ms;
+                  return (
+                    <button
+                      key={opt.ms}
+                      type="button"
+                      onClick={() => updateField('transitionDurationMs', opt.ms)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition ${
+                        activeMs
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {TRANSITION_PRESETS.map((preset) => {
+              const selected = (config.transitionEffect || 'fade') === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => updateField('transitionEffect', preset.id)}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    selected
+                      ? 'bg-cyan-950/50 border-cyan-400 shadow-[0_0_12px_rgba(0,210,255,0.18)]'
+                      : 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span
+                      className={`text-xs font-bold ${
+                        selected ? 'text-cyan-300' : 'text-white'
+                      }`}
+                    >
+                      {preset.label}
+                    </span>
+                    {selected && (
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: primaryColor }}
+                      />
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">
+                    {preset.desc}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

@@ -244,6 +244,17 @@ export interface PdfReportConfig {
 
 export type IdleSlideMediaType = 'image' | 'video';
 
+export type IdleSlideTransitionType =
+  | 'fade'
+  | 'slide_left'
+  | 'slide_up'
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'blur_dissolve'
+  | 'flip_3d'
+  | 'random'
+  | 'none';
+
 export interface IdleSlideItem {
   id: string;
   type: IdleSlideMediaType;
@@ -263,6 +274,8 @@ export interface IdleSlideshowConfig {
   showTouchPrompt: boolean;
   touchPromptText: string;
   fitMode: 'cover' | 'contain';
+  transitionEffect?: IdleSlideTransitionType;
+  transitionDurationMs?: number;
   slides: IdleSlideItem[];
 }
 

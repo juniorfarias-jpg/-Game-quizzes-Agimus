@@ -100,3 +100,55 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* Idle Slideshow Transitions */
+@keyframes slide-trans-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slide-trans-slide-left-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes slide-trans-slide-left-out {
+  from { transform: translate3d(0, 0, 0); filter: brightness(1); }
+  to { transform: translate3d(-26%, 0, 0); filter: brightness(0.45); }
+}
+
+@keyframes slide-trans-slide-up-in {
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes slide-trans-slide-up-out {
+  from { transform: translate3d(0, 0, 0); filter: brightness(1); }
+  to { transform: translate3d(0, -22%, 0); filter: brightness(0.45); }
+}
+
+@keyframes slide-trans-zoom-in {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes slide-trans-zoom-out {
+  from { opacity: 0; transform: scale(1.15); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes slide-trans-blur-in {
+  from { opacity: 0; filter: blur(18px); transform: scale(1.04); }
+  to { opacity: 1; filter: blur(0px); transform: scale(1); }
+}
+
+@keyframes slide-trans-flip-in {
+  from { opacity: 0; transform: perspective(1200px) rotateY(40deg) scale(0.92); }
+  to { opacity: 1; transform: perspective(1200px) rotateY(0deg) scale(1); }
+}
+
+@keyframes slide-trans-flip-out {
+  from { opacity: 1; transform: perspective(1200px) rotateY(0deg) scale(1); }
+  to { opacity: 0; transform: perspective(1200px) rotateY(-40deg) scale(0.92); }
+}
+

@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { CompanyLogoConfig, IdleSlideItem, IdleSlideshowConfig } from '../types/game';
+import {
+  CompanyLogoConfig,
+  IdleSlideItem,
+  IdleSlideshowConfig,
+  IdleSlideTransitionType,
+} from '../types/game';
 import { resolveCloudSlideMediaUrl } from '../services/firestoreSync';
 
 interface IdleSlideshowOverlayProps {
@@ -9,6 +14,61 @@ interface IdleSlideshowOverlayProps {
   primaryColor?: string;
   logo?: CompanyLogoConfig;
   onDismiss: () => void;
+}
+
+type ConcreteTransition = Exclude<IdleSlideTransitionType, 'random'>;
+
+const RANDOM_TRANSITION_POOL: ConcreteTransition[] = [
+  'fade',
+  'slide_left',
+  'slide_up',
+  'zoom_in',
+  'zoom_out',
+  'blur_dissolve',
+  'flip_3d',
+];
+
+function getTransitionStyles(
+  transition: ConcreteTransition,
+  durationMs: number,
+  role: 'entering' | 'outgoing'
+): React.CSSProperties {
+  if (transition === 'none') return {};
+
+  const dur = `${durationMs}ms`;
+  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+  if (role === 'outgoing') {
+    switch (transition) {
+      case 'slide_left':
+        return { animation: `slide-trans-slide-left-out ${dur} ${ease} both` };
+      case 'slide_up':
+        return { animation: `slide-trans-slide-up-out ${dur} ${ease} both` };
+      case 'flip_3d':
+        return { animation: `slide-trans-flip-out ${dur} ${ease} both` };
+      default:
+        return {};
+    }
+  }
+
+  switch (transition) {
+    case 'fade':
+      return { animation: `slide-trans-fade-in ${dur} ease-out both` };
+    case 'slide_left':
+      return { animation: `slide-trans-slide-left-in ${dur} ${ease} both` };
+    case 'slide_up':
+      return { animation: `slide-trans-slide-up-in ${dur} ${ease} both` };
+    case 'zoom_in':
+      return { animation: `slide-trans-zoom-in ${dur} ${ease} both` };
+    case 'zoom_out':
+      return { animation: `slide-trans-zoom-out ${dur} ${ease} both` };
+    case 'blur_dissolve':
+      return { animation: `slide-trans-blur-in ${dur} ease-out both` };
+    case 'flip_3d':
+      return { animation: `slide-trans-flip-in ${dur} ${ease} both` };
+    default:
+      return {};
+  }
 }
 
 function extractExternalVideoEmbedUrl(url: string, mute: boolean): string | null {
@@ -93,8 +153,25 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
   const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const [isResolvingAll, setIsResolvingAll] = useState(false);
 
+  // Dual-layer transition state (previous slide stays visible underneath during transition)
+  const [outgoingLayer, setOutgoingLayer] = useState<{
+    slide: IdleSlideItem;
+    url: string;
+    transition: ConcreteTransition;
+    key: number;
+  } | null>(null);
+  const [enteringEffect, setEnteringEffect] = useState<{
+    transition: ConcreteTransition;
+    key: number;
+  }>({ transition: 'fade', key: 0 });
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const openedAtRef = useRef<number>(0);
+  const transitionSeqRef = useRef<number>(0);
+  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const configuredTransition = config.transitionEffect || 'fade';
+  const transitionDurationMs = Math.min(1500, Math.max(300, config.transitionDurationMs ?? 700));
 
   useEffect(() => {
     if (isOpen) {
@@ -104,6 +181,11 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
       setResolvedMap({});
       setFailedIds({});
       setIsResolvingAll(false);
+      setOutgoingLayer(null);
+      if (transitionTimerRef.current) {
+        clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
     }
   }, [isOpen]);
 
@@ -184,10 +266,45 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
       ? extractExternalVideoEmbedUrl(resolvedUrl, config.muteVideo !== false)
       : null;
 
+  const pickTransition = useCallback((): ConcreteTransition => {
+    if (configuredTransition === 'random') {
+      const idx = transitionSeqRef.current % RANDOM_TRANSITION_POOL.length;
+      return RANDOM_TRANSITION_POOL[idx];
+    }
+    return configuredTransition;
+  }, [configuredTransition]);
+
   const advanceSlide = useCallback(() => {
     if (playableSlides.length <= 1) return;
+
+    const outgoingSlide = playableSlides[safeIndex];
+    const outgoingUrl = outgoingSlide ? resolvedMap[outgoingSlide.id] || '' : '';
+    const nextTransition = pickTransition();
+    const seq = ++transitionSeqRef.current;
+
+    if (transitionTimerRef.current) {
+      clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+
+    if (outgoingSlide && outgoingUrl && nextTransition !== 'none') {
+      setOutgoingLayer({
+        slide: outgoingSlide,
+        url: outgoingUrl,
+        transition: nextTransition,
+        key: seq,
+      });
+      transitionTimerRef.current = setTimeout(() => {
+        setOutgoingLayer(null);
+        transitionTimerRef.current = null;
+      }, transitionDurationMs + 40);
+    } else {
+      setOutgoingLayer(null);
+    }
+
+    setEnteringEffect({ transition: nextTransition, key: seq });
     setCurrentIndex((prev) => (prev + 1) % playableSlides.length);
-  }, [playableSlides.length]);
+  }, [playableSlides, safeIndex, resolvedMap, pickTransition, transitionDurationMs]);
 
   const applyMobileVideoAttributes = useCallback(
     (el: HTMLVideoElement | null) => {
@@ -214,7 +331,6 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
-          // Mobile Safari/Chrome strictly rejects unmuted autoplay -> force mute and retry immediately
           el.muted = true;
           el.defaultMuted = true;
           el.setAttribute('muted', '');
@@ -298,6 +414,11 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
 
   const fitClass = config.fitMode === 'contain' ? 'object-contain' : 'object-cover';
 
+  const outgoingEmbed =
+    outgoingLayer?.slide.type === 'video' && outgoingLayer.url
+      ? extractExternalVideoEmbedUrl(outgoingLayer.url, config.muteVideo !== false)
+      : null;
+
   return (
     <div
       className="fixed inset-0 h-[100dvh] w-screen z-[70] bg-black flex items-center justify-center overflow-hidden select-none cursor-pointer animate-in fade-in duration-300"
@@ -321,55 +442,95 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         </div>
       )}
 
-      {/* Active Slide Media */}
-      {currentSlide && slideType === 'image' && resolvedUrl && (
-        <img
-          key={currentSlide.id}
-          src={resolvedUrl}
-          alt={currentSlide.title || 'Slide de apresentação'}
-          draggable={false}
-          onError={() => {
-            setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
-          }}
-          className={`w-full h-full ${fitClass} animate-in fade-in duration-500 pointer-events-none`}
-        />
+      {/* Outgoing Slide Layer (underneath during active transition so screen never flashes black) */}
+      {outgoingLayer && (
+        <div
+          key={`out-${outgoingLayer.key}-${outgoingLayer.slide.id}`}
+          style={getTransitionStyles(outgoingLayer.transition, transitionDurationMs, 'outgoing')}
+          className="absolute inset-0 w-full h-full pointer-events-none z-[1] bg-black"
+        >
+          {outgoingLayer.slide.type === 'image' && (
+            <img
+              src={outgoingLayer.url}
+              alt=""
+              draggable={false}
+              className={`w-full h-full ${fitClass}`}
+            />
+          )}
+          {outgoingLayer.slide.type === 'video' && outgoingEmbed && (
+            <iframe
+              src={outgoingEmbed}
+              title="Vídeo anterior"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              className="w-full h-full border-0"
+            />
+          )}
+          {outgoingLayer.slide.type === 'video' && !outgoingEmbed && (
+            <video
+              src={outgoingLayer.url}
+              playsInline
+              muted
+              autoPlay
+              className={`w-full h-full ${fitClass}`}
+            />
+          )}
+        </div>
       )}
 
-      {currentSlide && slideType === 'video' && resolvedUrl && externalEmbed && (
-        <iframe
-          key={`${currentSlide.id}-yt`}
-          src={externalEmbed}
-          title={currentSlide.title || 'Vídeo de apresentação'}
-          allow="autoplay; encrypted-media; picture-in-picture"
-          className="w-full h-full border-0 pointer-events-none"
-        />
-      )}
+      {/* Active / Entering Slide Layer */}
+      {currentSlide && resolvedUrl && (
+        <div
+          key={`in-${enteringEffect.key}-${currentSlide.id}`}
+          style={getTransitionStyles(enteringEffect.transition, transitionDurationMs, 'entering')}
+          className="absolute inset-0 w-full h-full pointer-events-none z-[2] bg-black"
+        >
+          {slideType === 'image' && (
+            <img
+              src={resolvedUrl}
+              alt={currentSlide.title || 'Slide de apresentação'}
+              draggable={false}
+              onError={() => {
+                setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
+              }}
+              className={`w-full h-full ${fitClass}`}
+            />
+          )}
 
-      {currentSlide && slideType === 'video' && resolvedUrl && !externalEmbed && (
-        <video
-          ref={setVideoElementRef}
-          key={`${currentSlide.id}-vid`}
-          src={resolvedUrl}
-          autoPlay
-          playsInline
-          preload="auto"
-          disablePictureInPicture
-          muted={config.muteVideo !== false}
-          loop={playableSlides.length === 1}
-          onLoadedMetadata={(e) => attemptVideoPlay(e.currentTarget)}
-          onLoadedData={(e) => attemptVideoPlay(e.currentTarget)}
-          onCanPlay={(e) => attemptVideoPlay(e.currentTarget)}
-          onCanPlayThrough={(e) => attemptVideoPlay(e.currentTarget)}
-          onEnded={advanceSlide}
-          onError={() => {
-            setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
-          }}
-          className={`w-full h-full ${fitClass} pointer-events-none`}
-        />
+          {slideType === 'video' && externalEmbed && (
+            <iframe
+              src={externalEmbed}
+              title={currentSlide.title || 'Vídeo de apresentação'}
+              allow="autoplay; encrypted-media; picture-in-picture"
+              className="w-full h-full border-0"
+            />
+          )}
+
+          {slideType === 'video' && !externalEmbed && (
+            <video
+              ref={setVideoElementRef}
+              src={resolvedUrl}
+              autoPlay
+              playsInline
+              preload="auto"
+              disablePictureInPicture
+              muted={config.muteVideo !== false}
+              loop={playableSlides.length === 1}
+              onLoadedMetadata={(e) => attemptVideoPlay(e.currentTarget)}
+              onLoadedData={(e) => attemptVideoPlay(e.currentTarget)}
+              onCanPlay={(e) => attemptVideoPlay(e.currentTarget)}
+              onCanPlayThrough={(e) => attemptVideoPlay(e.currentTarget)}
+              onEnded={advanceSlide}
+              onError={() => {
+                setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
+              }}
+              className={`w-full h-full ${fitClass}`}
+            />
+          )}
+        </div>
       )}
 
       {!isResolvingAll && playableSlides.length === 0 && (
-        <div className="px-6 text-center max-w-md space-y-2 pointer-events-none">
+        <div className="px-6 text-center max-w-md space-y-2 pointer-events-none relative z-10">
           <div className="text-sm font-display font-bold text-white">
             Não foi possível reproduzir os slides neste dispositivo
           </div>
