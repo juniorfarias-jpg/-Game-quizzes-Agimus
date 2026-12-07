@@ -5639,6 +5639,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           {isFullAdmin && activeTab === 'slides' && (
             <IdleSlideshowTab
               config={settingsDraft.idleSlideshow || DEFAULT_ADMIN_SETTINGS.idleSlideshow!}
+              mediaRevisions={settingsDraft.mediaRevisions}
               primaryColor={settingsDraft.branding.primaryColor}
               onChange={(nextIdle) =>
                 setSettingsDraft((prev) => ({

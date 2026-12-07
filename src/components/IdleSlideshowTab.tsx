@@ -4,9 +4,12 @@ import {
   compressImageToDataUrl,
   deleteLocalMediaBlob,
   estimateDataUrlKb,
-  getLocalMediaBlob,
   saveLocalMediaBlob,
 } from '../utils/localMediaStorage';
+import {
+  MAX_CLOUD_VIDEO_BYTES,
+  resolveCloudSlideMediaUrl,
+} from '../services/firestoreSync';
 import {
   Film,
   Image as ImageIcon,
@@ -25,6 +28,7 @@ import {
 
 interface IdleSlideshowTabProps {
   config: IdleSlideshowConfig;
+  mediaRevisions?: Record<string, string>;
   primaryColor?: string;
   onChange: (next: IdleSlideshowConfig) => void;
   onPreviewNow?: () => void;
@@ -41,31 +45,38 @@ function isImageFile(file: File): boolean {
   return /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i.test(file.name);
 }
 
-const SlideThumbnail: React.FC<{ slide: IdleSlideItem }> = ({ slide }) => {
+const SlideThumbnail: React.FC<{
+  slide: IdleSlideItem;
+  expectedRevision?: string;
+}> = ({ slide, expectedRevision }) => {
   const [thumbSrc, setThumbSrc] = useState<string>(
-    slide.url?.startsWith('idb://') ? '' : slide.url || ''
+    slide.url?.startsWith('idb://') || slide.url?.startsWith('cloud://settings/')
+      ? ''
+      : slide.url || ''
   );
 
   useEffect(() => {
-    let objectUrl: string | null = null;
+    let revokeFn: (() => void) | undefined;
     let cancelled = false;
 
-    if (slide.localMediaId) {
-      getLocalMediaBlob(slide.localMediaId).then((blob) => {
-        if (blob && !cancelled) {
-          objectUrl = URL.createObjectURL(blob);
-          setThumbSrc(objectUrl);
+    resolveCloudSlideMediaUrl(slide, expectedRevision)
+      .then((res) => {
+        if (cancelled) {
+          res.revoke?.();
+          return;
         }
+        revokeFn = res.revoke;
+        setThumbSrc(res.url || '');
+      })
+      .catch(() => {
+        if (!cancelled) setThumbSrc('');
       });
-    } else {
-      setThumbSrc(slide.url?.startsWith('idb://') ? '' : slide.url || '');
-    }
 
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      revokeFn?.();
     };
-  }, [slide.localMediaId, slide.url]);
+  }, [slide.id, slide.type, slide.localMediaId, slide.url, expectedRevision]);
 
   if (slide.type === 'image' && thumbSrc) {
     return (
@@ -104,6 +115,7 @@ const SlideThumbnail: React.FC<{ slide: IdleSlideItem }> = ({ slide }) => {
 
 export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
   config,
+  mediaRevisions,
   primaryColor = '#00d2ff',
   onChange,
   onPreviewNow,
@@ -191,10 +203,17 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           const addedImgKb = added
             .filter((s) => s.type === 'image')
             .reduce((sum, s) => sum + estimateDataUrlKb(s.url), 0);
-          parts.push(`${imageCount} imagem(ns) em Alta Resolução (${addedImgKb} KB nuvem + original local)`);
+          parts.push(`${imageCount} imagem(ns) em Alta Resolução (${addedImgKb} KB nuvem)`);
         }
-        if (videoCount > 0) parts.push(`${videoCount} vídeo(s)`);
-        onNotify?.(`${parts.join(' e ')} carregado(s) do computador para o slide!`);
+        if (videoCount > 0) {
+          const hasLargeVideo = files.some((f) => isVideoFile(f) && f.size > MAX_CLOUD_VIDEO_BYTES);
+          parts.push(
+            hasLargeVideo
+              ? `${videoCount} vídeo(s) (>8 MB: salvo localmente; use até 8 MB ou URL para nuvem)`
+              : `${videoCount} vídeo(s) preparado(s) para sincronizar na nuvem`
+          );
+        }
+        onNotify?.(`${parts.join(' e ')} carregado(s)!`);
       } else {
         onNotify?.('Formato não suportado. Selecione imagens (PNG, JPG, WebP) ou vídeos (MP4, WebM, MOV).');
       }
@@ -690,7 +709,14 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                   <span className="text-xs font-mono-code font-bold text-slate-400 w-5 text-center">
                     #{idx + 1}
                   </span>
-                  <SlideThumbnail slide={slide} />
+                  <SlideThumbnail
+                    slide={slide}
+                    expectedRevision={
+                      slide.url?.startsWith('cloud://settings/')
+                        ? mediaRevisions?.[slide.url.slice('cloud://settings/'.length)]
+                        : undefined
+                    }
+                  />
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-2">
@@ -705,8 +731,10 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                       {slide.type === 'video' ? 'VÍDEO' : 'IMAGEM'}
                     </span>
                     <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[360px]">
-                      {slide.type === 'video' && slide.localMediaId
-                        ? 'Vídeo Local (só neste navegador — para outros navegadores, use URL)'
+                      {slide.type === 'video' && slide.url?.startsWith('cloud://settings/')
+                        ? 'Vídeo Sincronizado na Nuvem (Todos os Navegadores)'
+                        : slide.type === 'video' && slide.localMediaId
+                        ? 'Vídeo do Computador (Sincroniza até 8 MB ao salvar)'
                         : slide.type === 'image' && slide.localMediaId
                         ? `Imagem HD Nuvem (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url.startsWith('data:')

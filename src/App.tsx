@@ -1218,6 +1218,7 @@ export default function App() {
         <IdleSlideshowOverlay
           isOpen={isSlideshowOpen}
           config={adminSettings.idleSlideshow}
+          mediaRevisions={adminSettings.mediaRevisions}
           primaryColor={primaryColor}
           logo={adminSettings.logo}
           onDismiss={() => setIsSlideshowOpen(false)}

@@ -1,40 +1,62 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { CompanyLogoConfig, IdleSlideItem, IdleSlideshowConfig } from '../types/game';
-import { getLocalMediaBlob } from '../utils/localMediaStorage';
+import { resolveCloudSlideMediaUrl } from '../services/firestoreSync';
 
 interface IdleSlideshowOverlayProps {
   isOpen: boolean;
   config: IdleSlideshowConfig;
+  mediaRevisions?: Record<string, string>;
   primaryColor?: string;
   logo?: CompanyLogoConfig;
   onDismiss: () => void;
 }
 
-function extractYouTubeEmbedUrl(url: string, mute: boolean): string | null {
+function extractExternalVideoEmbedUrl(url: string, mute: boolean): string | null {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.replace(/^www\./, '');
-    let videoId = '';
+    const muteParam = mute ? '1' : '0';
 
+    // YouTube
+    let ytId = '';
     if (host === 'youtu.be') {
-      videoId = parsed.pathname.slice(1).split('/')[0];
+      ytId = parsed.pathname.slice(1).split('/')[0];
     } else if (host === 'youtube.com' || host === 'm.youtube.com') {
       if (parsed.pathname === '/watch') {
-        videoId = parsed.searchParams.get('v') || '';
+        ytId = parsed.searchParams.get('v') || '';
       } else if (parsed.pathname.startsWith('/shorts/')) {
-        videoId = parsed.pathname.split('/shorts/')[1]?.split('/')[0] || '';
+        ytId = parsed.pathname.split('/shorts/')[1]?.split('/')[0] || '';
       } else if (parsed.pathname.startsWith('/embed/')) {
-        videoId = parsed.pathname.split('/embed/')[1]?.split('/')[0] || '';
+        ytId = parsed.pathname.split('/embed/')[1]?.split('/')[0] || '';
+      } else if (parsed.pathname.startsWith('/live/')) {
+        ytId = parsed.pathname.split('/live/')[1]?.split('/')[0] || '';
+      }
+    }
+    if (ytId) {
+      return `https://www.youtube.com/embed/${encodeURIComponent(
+        ytId
+      )}?autoplay=1&mute=${muteParam}&controls=0&rel=0&playsinline=1&loop=1&playlist=${encodeURIComponent(
+        ytId
+      )}`;
+    }
+
+    // Vimeo
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const match = parsed.pathname.match(/\/(\d+)/);
+      if (match?.[1]) {
+        return `https://player.vimeo.com/video/${match[1]}?autoplay=1&muted=${muteParam}&loop=1&background=1`;
       }
     }
 
-    if (!videoId) return null;
-    const muteParam = mute ? '1' : '0';
-    return `https://www.youtube.com/embed/${encodeURIComponent(
-      videoId
-    )}?autoplay=1&mute=${muteParam}&controls=0&rel=0&playsinline=1&loop=1&playlist=${encodeURIComponent(
-      videoId
-    )}`;
+    // Google Drive preview
+    if (host === 'drive.google.com') {
+      const match = parsed.pathname.match(/\/file\/d\/([^/]+)/);
+      if (match?.[1]) {
+        return `https://drive.google.com/file/d/${encodeURIComponent(match[1])}/preview`;
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }
@@ -43,6 +65,7 @@ function extractYouTubeEmbedUrl(url: string, mute: boolean): string | null {
 export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
   isOpen,
   config,
+  mediaRevisions,
   primaryColor = '#00d2ff',
   logo,
   onDismiss,
@@ -54,9 +77,22 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [resolvedUrl, setResolvedUrl] = useState<string>('');
+  const [isResolvingMedia, setIsResolvingMedia] = useState<boolean>(false);
+  const [videoPlaybackFailed, setVideoPlaybackFailed] = useState<boolean>(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const safeIndex = activeSlides.length > 0 ? currentIndex % activeSlides.length : 0;
   const currentSlide = activeSlides[safeIndex];
+
+  const slideId = currentSlide?.id || '';
+  const slideType = currentSlide?.type || 'image';
+  const slideUrl = currentSlide?.url || '';
+  const slideLocalMediaId = currentSlide?.localMediaId || '';
+  const slideDurationSec = currentSlide?.durationSec;
+  const slideCloudDocId = slideUrl.startsWith('cloud://settings/')
+    ? slideUrl.slice('cloud://settings/'.length)
+    : '';
+  const expectedRevision = slideCloudDocId ? mediaRevisions?.[slideCloudDocId] : undefined;
 
   const advanceSlide = useCallback(() => {
     if (activeSlides.length <= 1) return;
@@ -66,73 +102,115 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
   useEffect(() => {
     if (!isOpen) {
       setCurrentIndex(0);
+      setResolvedUrl('');
+      setVideoPlaybackFailed(false);
     }
   }, [isOpen]);
 
-  // Resolve local IndexedDB video blobs or direct URLs
+  // Resolve local IndexedDB blobs, cloud-synced video chunks, or direct URLs using primitive deps
   useEffect(() => {
-    if (!isOpen || !currentSlide) {
+    if (!isOpen || !slideId) {
       setResolvedUrl('');
+      setIsResolvingMedia(false);
       return;
     }
 
-    let objectUrl: string | null = null;
+    let revokeFn: (() => void) | undefined;
     let cancelled = false;
+    setIsResolvingMedia(true);
+    setVideoPlaybackFailed(false);
+    setResolvedUrl('');
 
-    const resolveMedia = async () => {
-      if (currentSlide.localMediaId) {
-        const blob = await getLocalMediaBlob(currentSlide.localMediaId);
-        if (blob && !cancelled) {
-          objectUrl = URL.createObjectURL(blob);
-          setResolvedUrl(objectUrl);
+    resolveCloudSlideMediaUrl(
+      { type: slideType, url: slideUrl, localMediaId: slideLocalMediaId },
+      expectedRevision
+    )
+      .then((res) => {
+        if (cancelled) {
+          res.revoke?.();
           return;
         }
-      }
-      if (!cancelled) {
-        setResolvedUrl(currentSlide.url?.startsWith('idb://') ? '' : currentSlide.url || '');
-      }
-    };
-
-    resolveMedia();
+        revokeFn = res.revoke;
+        setResolvedUrl(res.url || '');
+        setIsResolvingMedia(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolvedUrl('');
+          setIsResolvingMedia(false);
+        }
+      });
 
     return () => {
       cancelled = true;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
+      revokeFn?.();
     };
-  }, [isOpen, currentSlide]);
+  }, [isOpen, slideId, slideType, slideUrl, slideLocalMediaId, expectedRevision]);
 
-  // Timer for advancing image slides (and YouTube/fallback max duration on multi-slide playlists)
+  const externalEmbed =
+    slideType === 'video' && resolvedUrl
+      ? extractExternalVideoEmbedUrl(resolvedUrl, config.muteVideo !== false)
+      : null;
+
+  // Force explicit DOM muted + play() so React's muted prop quirk / iframe autoplay blocks never stall <video>
+  const attemptVideoPlay = useCallback(
+    (el: HTMLVideoElement | null) => {
+      if (!el || !isOpen) return;
+      const shouldMute = config.muteVideo !== false;
+      el.muted = shouldMute;
+      el.defaultMuted = shouldMute;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // If unmuted autoplay is rejected by browser policy, force mute and retry immediately
+          el.muted = true;
+          el.defaultMuted = true;
+          el.play().catch(() => {});
+        });
+      }
+    },
+    [isOpen, config.muteVideo]
+  );
+
   useEffect(() => {
-    if (!isOpen || !currentSlide || activeSlides.length <= 1) return;
+    if (!isOpen || slideType !== 'video' || !resolvedUrl || externalEmbed) return;
+    attemptVideoPlay(videoRef.current);
+  }, [isOpen, slideId, slideType, resolvedUrl, externalEmbed, attemptVideoPlay]);
 
-    const ytEmbed =
-      currentSlide.type === 'video' && resolvedUrl
-        ? extractYouTubeEmbedUrl(resolvedUrl, config.muteVideo)
-        : null;
+  // Skip immediately to next slide if a slide could not be resolved or decoded (avoid black screen stalls)
+  useEffect(() => {
+    if (!isOpen || !slideId || isResolvingMedia) return;
+    if ((!resolvedUrl || videoPlaybackFailed) && activeSlides.length > 1) {
+      const timer = setTimeout(advanceSlide, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, slideId, isResolvingMedia, resolvedUrl, videoPlaybackFailed, activeSlides.length, advanceSlide]);
 
-    if (currentSlide.type === 'image' || ytEmbed) {
+  // Timer for advancing image slides (and external iframe embeds or explicit max duration on multi-slide playlists)
+  useEffect(() => {
+    if (!isOpen || !slideId || activeSlides.length <= 1) return;
+
+    if (slideType === 'image' || externalEmbed) {
       const durationSec = Math.max(
         2,
-        currentSlide.durationSec || config.defaultSlideDurationSec || 6
+        slideDurationSec || config.defaultSlideDurationSec || 6
       );
       const timer = setTimeout(advanceSlide, durationSec * 1000);
       return () => clearTimeout(timer);
     }
 
-    // Fallback safety timer for <video> if durationSec is explicitly set or if video stalls
-    if (currentSlide.type === 'video' && currentSlide.durationSec && currentSlide.durationSec > 0) {
-      const timer = setTimeout(advanceSlide, currentSlide.durationSec * 1000);
+    if (slideType === 'video' && slideDurationSec && slideDurationSec > 0) {
+      const timer = setTimeout(advanceSlide, slideDurationSec * 1000);
       return () => clearTimeout(timer);
     }
   }, [
     isOpen,
-    currentSlide,
-    resolvedUrl,
+    slideId,
+    slideType,
+    slideDurationSec,
+    externalEmbed,
     activeSlides.length,
     config.defaultSlideDurationSec,
-    config.muteVideo,
     advanceSlide,
   ]);
 
@@ -150,10 +228,6 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
   if (!isOpen || activeSlides.length === 0 || !currentSlide) return null;
 
   const fitClass = config.fitMode === 'contain' ? 'object-contain' : 'object-cover';
-  const youtubeEmbed =
-    currentSlide.type === 'video' && resolvedUrl
-      ? extractYouTubeEmbedUrl(resolvedUrl, config.muteVideo)
-      : null;
 
   return (
     <div
@@ -177,7 +251,7 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
       }}
     >
       {/* Active Slide Media */}
-      {currentSlide.type === 'image' && resolvedUrl && (
+      {slideType === 'image' && resolvedUrl && (
         <img
           key={currentSlide.id}
           src={resolvedUrl}
@@ -187,30 +261,46 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         />
       )}
 
-      {currentSlide.type === 'video' && resolvedUrl && youtubeEmbed && (
+      {slideType === 'video' && resolvedUrl && externalEmbed && (
         <iframe
           key={`${currentSlide.id}-yt`}
-          src={youtubeEmbed}
+          src={externalEmbed}
           title={currentSlide.title || 'Vídeo de apresentação'}
           allow="autoplay; encrypted-media; picture-in-picture"
           className="w-full h-full border-0 pointer-events-none"
         />
       )}
 
-      {currentSlide.type === 'video' && resolvedUrl && !youtubeEmbed && (
+      {slideType === 'video' && resolvedUrl && !externalEmbed && (
         <video
+          ref={videoRef}
           key={`${currentSlide.id}-vid`}
           src={resolvedUrl}
           autoPlay
           playsInline
+          preload="auto"
           muted={config.muteVideo !== false}
           loop={activeSlides.length === 1}
+          onLoadedMetadata={(e) => attemptVideoPlay(e.currentTarget)}
+          onCanPlay={(e) => attemptVideoPlay(e.currentTarget)}
           onEnded={advanceSlide}
           onError={() => {
+            setVideoPlaybackFailed(true);
             if (activeSlides.length > 1) advanceSlide();
           }}
           className={`w-full h-full ${fitClass} pointer-events-none`}
         />
+      )}
+
+      {slideType === 'video' && !isResolvingMedia && (!resolvedUrl || videoPlaybackFailed) && activeSlides.length === 1 && (
+        <div className="px-6 text-center max-w-md space-y-2 pointer-events-none">
+          <div className="text-sm font-display font-bold text-white">
+            Não foi possível reproduzir este vídeo neste navegador
+          </div>
+          <p className="text-xs text-slate-400">
+            Envie um vídeo MP4/WebM até 8 MB no Painel Admin (ou adicione via link URL) para sincronizar em todos os dispositivos.
+          </p>
+        </div>
       )}
 
       {/* Bottom gradient overlay only when slide title/subtitle text exists */}
