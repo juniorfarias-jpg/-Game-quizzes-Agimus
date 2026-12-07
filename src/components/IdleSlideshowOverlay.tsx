@@ -66,7 +66,6 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
   isOpen,
   config,
   mediaRevisions,
-  primaryColor = '#00d2ff',
   logo,
   onDismiss,
 }) => {
@@ -75,101 +74,165 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
     [config.slides]
   );
 
+  const slidesSignature = useMemo(
+    () =>
+      activeSlides
+        .map((s) => {
+          const docId = s.url?.startsWith('cloud://settings/')
+            ? s.url.slice('cloud://settings/'.length)
+            : '';
+          const rev = docId ? mediaRevisions?.[docId] || '' : '';
+          return `${s.id}:${s.type}:${s.localMediaId || ''}:${s.url || ''}:${rev}`;
+        })
+        .join('|'),
+    [activeSlides, mediaRevisions]
+  );
+
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [resolvedUrl, setResolvedUrl] = useState<string>('');
-  const [isResolvingMedia, setIsResolvingMedia] = useState<boolean>(false);
-  const [videoPlaybackFailed, setVideoPlaybackFailed] = useState<boolean>(false);
+  const [resolvedMap, setResolvedMap] = useState<Record<string, string>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+  const [isResolvingAll, setIsResolvingAll] = useState(false);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  const safeIndex = activeSlides.length > 0 ? currentIndex % activeSlides.length : 0;
-  const currentSlide = activeSlides[safeIndex];
-
-  const slideId = currentSlide?.id || '';
-  const slideType = currentSlide?.type || 'image';
-  const slideUrl = currentSlide?.url || '';
-  const slideLocalMediaId = currentSlide?.localMediaId || '';
-  const slideDurationSec = currentSlide?.durationSec;
-  const slideCloudDocId = slideUrl.startsWith('cloud://settings/')
-    ? slideUrl.slice('cloud://settings/'.length)
-    : '';
-  const expectedRevision = slideCloudDocId ? mediaRevisions?.[slideCloudDocId] : undefined;
-
-  const advanceSlide = useCallback(() => {
-    if (activeSlides.length <= 1) return;
-    setCurrentIndex((prev) => (prev + 1) % activeSlides.length);
-  }, [activeSlides.length]);
+  const openedAtRef = useRef<number>(0);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (isOpen) {
+      openedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    } else {
       setCurrentIndex(0);
-      setResolvedUrl('');
-      setVideoPlaybackFailed(false);
+      setResolvedMap({});
+      setFailedIds({});
+      setIsResolvingAll(false);
     }
   }, [isOpen]);
 
-  // Resolve local IndexedDB blobs, cloud-synced video chunks, or direct URLs using primitive deps
+  // Pre-resolve ALL active slides upfront so transitions never flash black and cross-device gaps are skipped cleanly
   useEffect(() => {
-    if (!isOpen || !slideId) {
-      setResolvedUrl('');
-      setIsResolvingMedia(false);
+    if (!isOpen || activeSlides.length === 0) {
+      setResolvedMap({});
+      setFailedIds({});
+      setIsResolvingAll(false);
       return;
     }
 
-    let revokeFn: (() => void) | undefined;
     let cancelled = false;
-    setIsResolvingMedia(true);
-    setVideoPlaybackFailed(false);
-    setResolvedUrl('');
+    const revokers: Array<() => void> = [];
+    setIsResolvingAll(true);
+    setFailedIds({});
 
-    resolveCloudSlideMediaUrl(
-      { type: slideType, url: slideUrl, localMediaId: slideLocalMediaId },
-      expectedRevision
-    )
-      .then((res) => {
-        if (cancelled) {
-          res.revoke?.();
-          return;
+    Promise.all(
+      activeSlides.map(async (slide) => {
+        const docId = slide.url?.startsWith('cloud://settings/')
+          ? slide.url.slice('cloud://settings/'.length)
+          : '';
+        const expectedRevision = docId ? mediaRevisions?.[docId] : undefined;
+        try {
+          const res = await resolveCloudSlideMediaUrl(
+            { type: slide.type, url: slide.url, localMediaId: slide.localMediaId },
+            expectedRevision
+          );
+          if (res.revoke) revokers.push(res.revoke);
+          return { id: slide.id, url: res.url || '' };
+        } catch {
+          return { id: slide.id, url: '' };
         }
-        revokeFn = res.revoke;
-        setResolvedUrl(res.url || '');
-        setIsResolvingMedia(false);
       })
-      .catch(() => {
-        if (!cancelled) {
-          setResolvedUrl('');
-          setIsResolvingMedia(false);
+    ).then((results) => {
+      if (cancelled) {
+        revokers.forEach((fn) => {
+          try {
+            fn();
+          } catch {}
+        });
+        return;
+      }
+      const nextMap: Record<string, string> = {};
+      for (const item of results) {
+        if (item.url) {
+          nextMap[item.id] = item.url;
         }
-      });
+      }
+      setResolvedMap(nextMap);
+      setIsResolvingAll(false);
+    });
 
     return () => {
       cancelled = true;
-      revokeFn?.();
+      revokers.forEach((fn) => {
+        try {
+          fn();
+        } catch {}
+      });
     };
-  }, [isOpen, slideId, slideType, slideUrl, slideLocalMediaId, expectedRevision]);
+  }, [isOpen, slidesSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const playableSlides = useMemo(
+    () => activeSlides.filter((s) => Boolean(resolvedMap[s.id]) && !failedIds[s.id]),
+    [activeSlides, resolvedMap, failedIds]
+  );
+
+  const safeIndex = playableSlides.length > 0 ? currentIndex % playableSlides.length : 0;
+  const currentSlide = playableSlides[safeIndex];
+  const slideId = currentSlide?.id || '';
+  const slideType = currentSlide?.type || 'image';
+  const slideDurationSec = currentSlide?.durationSec;
+  const resolvedUrl = currentSlide ? resolvedMap[currentSlide.id] || '' : '';
 
   const externalEmbed =
     slideType === 'video' && resolvedUrl
       ? extractExternalVideoEmbedUrl(resolvedUrl, config.muteVideo !== false)
       : null;
 
-  // Force explicit DOM muted + play() so React's muted prop quirk / iframe autoplay blocks never stall <video>
+  const advanceSlide = useCallback(() => {
+    if (playableSlides.length <= 1) return;
+    setCurrentIndex((prev) => (prev + 1) % playableSlides.length);
+  }, [playableSlides.length]);
+
+  const applyMobileVideoAttributes = useCallback(
+    (el: HTMLVideoElement | null) => {
+      if (!el) return;
+      const shouldMute = config.muteVideo !== false;
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', 'true');
+      el.muted = shouldMute;
+      el.defaultMuted = shouldMute;
+      if (shouldMute) {
+        el.setAttribute('muted', '');
+      } else {
+        el.removeAttribute('muted');
+      }
+    },
+    [config.muteVideo]
+  );
+
   const attemptVideoPlay = useCallback(
     (el: HTMLVideoElement | null) => {
       if (!el || !isOpen) return;
-      const shouldMute = config.muteVideo !== false;
-      el.muted = shouldMute;
-      el.defaultMuted = shouldMute;
+      applyMobileVideoAttributes(el);
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
-          // If unmuted autoplay is rejected by browser policy, force mute and retry immediately
+          // Mobile Safari/Chrome strictly rejects unmuted autoplay -> force mute and retry immediately
           el.muted = true;
           el.defaultMuted = true;
+          el.setAttribute('muted', '');
           el.play().catch(() => {});
         });
       }
     },
-    [isOpen, config.muteVideo]
+    [isOpen, applyMobileVideoAttributes]
+  );
+
+  const setVideoElementRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      videoRef.current = el;
+      if (el) {
+        applyMobileVideoAttributes(el);
+      }
+    },
+    [applyMobileVideoAttributes]
   );
 
   useEffect(() => {
@@ -177,18 +240,9 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
     attemptVideoPlay(videoRef.current);
   }, [isOpen, slideId, slideType, resolvedUrl, externalEmbed, attemptVideoPlay]);
 
-  // Skip immediately to next slide if a slide could not be resolved or decoded (avoid black screen stalls)
-  useEffect(() => {
-    if (!isOpen || !slideId || isResolvingMedia) return;
-    if ((!resolvedUrl || videoPlaybackFailed) && activeSlides.length > 1) {
-      const timer = setTimeout(advanceSlide, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen, slideId, isResolvingMedia, resolvedUrl, videoPlaybackFailed, activeSlides.length, advanceSlide]);
-
   // Timer for advancing image slides (and external iframe embeds or explicit max duration on multi-slide playlists)
   useEffect(() => {
-    if (!isOpen || !slideId || activeSlides.length <= 1) return;
+    if (!isOpen || !slideId || playableSlides.length <= 1) return;
 
     if (slideType === 'image' || externalEmbed) {
       const durationSec = Math.max(
@@ -209,10 +263,25 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
     slideType,
     slideDurationSec,
     externalEmbed,
-    activeSlides.length,
+    playableSlides.length,
     config.defaultSlideDurationSec,
     advanceSlide,
   ]);
+
+  const handleSafeDismiss = useCallback(
+    (e?: React.SyntheticEvent) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - openedAtRef.current < 400) {
+        return;
+      }
+      onDismiss();
+    },
+    [onDismiss]
+  );
 
   // Dismiss on any keyboard key
   useEffect(() => {
@@ -225,13 +294,13 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onDismiss]);
 
-  if (!isOpen || activeSlides.length === 0 || !currentSlide) return null;
+  if (!isOpen || activeSlides.length === 0) return null;
 
   const fitClass = config.fitMode === 'contain' ? 'object-contain' : 'object-cover';
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-black flex items-center justify-center overflow-hidden select-none cursor-pointer animate-in fade-in duration-300"
+      className="fixed inset-0 h-[100dvh] w-screen z-[70] bg-black flex items-center justify-center overflow-hidden select-none cursor-pointer animate-in fade-in duration-300"
       role="button"
       tabIndex={0}
       aria-label={config.touchPromptText || 'Toque no ecrã para voltar ao jogo'}
@@ -239,29 +308,34 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }}
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onDismiss();
-      }}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onDismiss();
-      }}
+      onPointerDown={handleSafeDismiss}
+      onClick={handleSafeDismiss}
     >
+      {/* Initial Loading Indicator while preloading cloud slides / videos */}
+      {isResolvingAll && playableSlides.length === 0 && (
+        <div className="flex flex-col items-center justify-center gap-3 text-slate-300 pointer-events-none px-6">
+          <div className="w-9 h-9 rounded-full border-2 border-cyan-400/30 border-t-cyan-400 animate-spin" />
+          <span className="text-xs font-mono-code tracking-wider uppercase text-slate-400">
+            A carregar apresentação...
+          </span>
+        </div>
+      )}
+
       {/* Active Slide Media */}
-      {slideType === 'image' && resolvedUrl && (
+      {currentSlide && slideType === 'image' && resolvedUrl && (
         <img
           key={currentSlide.id}
           src={resolvedUrl}
           alt={currentSlide.title || 'Slide de apresentação'}
           draggable={false}
+          onError={() => {
+            setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
+          }}
           className={`w-full h-full ${fitClass} animate-in fade-in duration-500 pointer-events-none`}
         />
       )}
 
-      {slideType === 'video' && resolvedUrl && externalEmbed && (
+      {currentSlide && slideType === 'video' && resolvedUrl && externalEmbed && (
         <iframe
           key={`${currentSlide.id}-yt`}
           src={externalEmbed}
@@ -271,40 +345,42 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         />
       )}
 
-      {slideType === 'video' && resolvedUrl && !externalEmbed && (
+      {currentSlide && slideType === 'video' && resolvedUrl && !externalEmbed && (
         <video
-          ref={videoRef}
+          ref={setVideoElementRef}
           key={`${currentSlide.id}-vid`}
           src={resolvedUrl}
           autoPlay
           playsInline
           preload="auto"
+          disablePictureInPicture
           muted={config.muteVideo !== false}
-          loop={activeSlides.length === 1}
+          loop={playableSlides.length === 1}
           onLoadedMetadata={(e) => attemptVideoPlay(e.currentTarget)}
+          onLoadedData={(e) => attemptVideoPlay(e.currentTarget)}
           onCanPlay={(e) => attemptVideoPlay(e.currentTarget)}
+          onCanPlayThrough={(e) => attemptVideoPlay(e.currentTarget)}
           onEnded={advanceSlide}
           onError={() => {
-            setVideoPlaybackFailed(true);
-            if (activeSlides.length > 1) advanceSlide();
+            setFailedIds((prev) => ({ ...prev, [currentSlide.id]: true }));
           }}
           className={`w-full h-full ${fitClass} pointer-events-none`}
         />
       )}
 
-      {slideType === 'video' && !isResolvingMedia && (!resolvedUrl || videoPlaybackFailed) && activeSlides.length === 1 && (
+      {!isResolvingAll && playableSlides.length === 0 && (
         <div className="px-6 text-center max-w-md space-y-2 pointer-events-none">
           <div className="text-sm font-display font-bold text-white">
-            Não foi possível reproduzir este vídeo neste navegador
+            Não foi possível reproduzir os slides neste dispositivo
           </div>
           <p className="text-xs text-slate-400">
-            Envie um vídeo MP4/WebM até 8 MB no Painel Admin (ou adicione via link URL) para sincronizar em todos os dispositivos.
+            No Painel Admin do dispositivo original, clique em &quot;Salvar na Nuvem&quot; (vídeos até 20 MB) ou reenvie o vídeo MP4 diretamente deste dispositivo.
           </p>
         </div>
       )}
 
       {/* Bottom gradient overlay only when slide title/subtitle text exists */}
-      {(currentSlide.title || currentSlide.subtitle) && (
+      {currentSlide && (currentSlide.title || currentSlide.subtitle) && (
         <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none z-10" />
       )}
 
@@ -323,24 +399,8 @@ export const IdleSlideshowOverlay: React.FC<IdleSlideshowOverlayProps> = ({
         </div>
       )}
 
-      {/* Slide Progress Dots */}
-      {activeSlides.length > 1 && (
-        <div className="absolute top-5 right-5 sm:top-7 sm:right-7 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/55 backdrop-blur border border-white/10 pointer-events-none">
-          {activeSlides.map((s, idx) => (
-            <span
-              key={s.id}
-              className="h-2 rounded-full transition-all duration-300"
-              style={{
-                width: idx === safeIndex ? '20px' : '8px',
-                backgroundColor: idx === safeIndex ? primaryColor : 'rgba(255,255,255,0.35)',
-              }}
-            />
-          ))}
-        </div>
-      )}
-
       {/* Optional Slide Title & Subtitle (No Jogar button on slideshow; tap anywhere exits to home) */}
-      {(currentSlide.title || currentSlide.subtitle) && (
+      {currentSlide && (currentSlide.title || currentSlide.subtitle) && (
         <div className="absolute inset-x-0 bottom-6 sm:bottom-10 z-20 px-4 flex flex-col items-center text-center pointer-events-none">
           <div className="max-w-2xl px-4 py-2 rounded-2xl bg-slate-950/55 backdrop-blur-md border border-white/10">
             {currentSlide.title && (

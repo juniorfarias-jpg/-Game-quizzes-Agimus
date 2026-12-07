@@ -4,10 +4,12 @@ import {
   compressImageToDataUrl,
   deleteLocalMediaBlob,
   estimateDataUrlKb,
+  getLocalMediaBlob,
   saveLocalMediaBlob,
 } from '../utils/localMediaStorage';
 import {
   MAX_CLOUD_VIDEO_BYTES,
+  normalizeVideoMimeType,
   resolveCloudSlideMediaUrl,
 } from '../services/firestoreSync';
 import {
@@ -132,9 +134,39 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
   const unifiedFileInputRef = useRef<HTMLInputElement>(null);
   const replaceFileInputRef = useRef<HTMLInputElement>(null);
   const [replacingSlideId, setReplacingSlideId] = useState<string | null>(null);
+  const [localVideoExistsMap, setLocalVideoExistsMap] = useState<Record<string, boolean>>({});
 
   const slides = config.slides || [];
   const activeCount = slides.filter((s) => s.active && (s.url?.trim() || s.localMediaId)).length;
+  const maxVideoMb = Math.round(MAX_CLOUD_VIDEO_BYTES / (1024 * 1024));
+
+  useEffect(() => {
+    let cancelled = false;
+    const pendingIdbVideos = slides.filter(
+      (s) => s.type === 'video' && !s.url?.startsWith('cloud://settings/') && (s.localMediaId || s.url?.startsWith('idb://'))
+    );
+    if (pendingIdbVideos.length === 0) {
+      setLocalVideoExistsMap({});
+      return;
+    }
+    Promise.all(
+      pendingIdbVideos.map(async (s) => {
+        const key = s.localMediaId || s.url.slice('idb://'.length);
+        const blob = await getLocalMediaBlob(key);
+        return [s.id, Boolean(blob && blob.size > 0)] as const;
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, boolean> = {};
+      for (const [id, exists] of entries) {
+        map[id] = exists;
+      }
+      setLocalVideoExistsMap(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slides]);
 
   const updateField = <K extends keyof IdleSlideshowConfig>(
     key: K,
@@ -161,7 +193,11 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
 
         if (isVideoFile(file)) {
           const localMediaId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${i}`;
-          await saveLocalMediaBlob(localMediaId, file);
+          const mimeType = normalizeVideoMimeType(file.type, file.name);
+          const videoBlob = file.type?.startsWith('video/')
+            ? file
+            : new Blob([file], { type: mimeType });
+          await saveLocalMediaBlob(localMediaId, videoBlob);
           added.push({
             id: `slide_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${i}`,
             type: 'video',
@@ -209,8 +245,8 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           const hasLargeVideo = files.some((f) => isVideoFile(f) && f.size > MAX_CLOUD_VIDEO_BYTES);
           parts.push(
             hasLargeVideo
-              ? `${videoCount} vídeo(s) (>8 MB: salvo localmente; use até 8 MB ou URL para nuvem)`
-              : `${videoCount} vídeo(s) preparado(s) para sincronizar na nuvem`
+              ? `${videoCount} vídeo(s) (>${maxVideoMb} MB: salvo localmente; use até ${maxVideoMb} MB ou URL para nuvem)`
+              : `${videoCount} vídeo(s) pronto(s) — clique em "Salvar na Nuvem" para sincronizar`
           );
         }
         onNotify?.(`${parts.join(' e ')} carregado(s)!`);
@@ -242,14 +278,22 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
           await deleteLocalMediaBlob(existingSlide.localMediaId);
         }
         const localMediaId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        await saveLocalMediaBlob(localMediaId, file);
+        const mimeType = normalizeVideoMimeType(file.type, file.name);
+        const videoBlob = file.type?.startsWith('video/')
+          ? file
+          : new Blob([file], { type: mimeType });
+        await saveLocalMediaBlob(localMediaId, videoBlob);
         handleUpdateSlide(targetId, {
           type: 'video',
           url: `idb://${localMediaId}`,
           localMediaId,
           durationSec: undefined,
         });
-        onNotify?.(`Vídeo "${file.name}" carregado do computador!`);
+        onNotify?.(
+          file.size > MAX_CLOUD_VIDEO_BYTES
+            ? `Vídeo "${file.name}" (>${maxVideoMb} MB) carregado só localmente. Para todos os dispositivos use até ${maxVideoMb} MB ou URL.`
+            : `Vídeo "${file.name}" carregado! Clique em "Salvar na Nuvem" no topo para enviar.`
+        );
       } else if (isImageFile(file)) {
         if (existingSlide.localMediaId) {
           await deleteLocalMediaBlob(existingSlide.localMediaId);
@@ -730,11 +774,22 @@ export const IdleSlideshowTab: React.FC<IdleSlideshowTabProps> = ({
                     >
                       {slide.type === 'video' ? 'VÍDEO' : 'IMAGEM'}
                     </span>
-                    <span className="text-[10px] font-mono-code text-slate-400 truncate max-w-[360px]">
+                    <span
+                      className={`text-[10px] font-mono-code truncate max-w-[380px] ${
+                        slide.type === 'video' &&
+                        !slide.url?.startsWith('cloud://settings/') &&
+                        (slide.localMediaId || slide.url?.startsWith('idb://')) &&
+                        localVideoExistsMap[slide.id] === false
+                          ? 'text-amber-400 font-semibold'
+                          : 'text-slate-400'
+                      }`}
+                    >
                       {slide.type === 'video' && slide.url?.startsWith('cloud://settings/')
-                        ? 'Vídeo Sincronizado na Nuvem (Todos os Navegadores)'
-                        : slide.type === 'video' && slide.localMediaId
-                        ? 'Vídeo do Computador (Sincroniza até 8 MB ao salvar)'
+                        ? 'Vídeo Sincronizado na Nuvem (Todos os Dispositivos)'
+                        : slide.type === 'video' && (slide.localMediaId || slide.url?.startsWith('idb://'))
+                        ? localVideoExistsMap[slide.id] === false
+                          ? 'Vídeo só no dispositivo de origem — reenvie aqui ou salve no PC original'
+                          : `Pronto neste dispositivo — clique em "Salvar na Nuvem" (até ${maxVideoMb} MB)`
                         : slide.type === 'image' && slide.localMediaId
                         ? `Imagem HD Nuvem (${estimateDataUrlKb(slide.url)} KB)`
                         : slide.url.startsWith('data:')

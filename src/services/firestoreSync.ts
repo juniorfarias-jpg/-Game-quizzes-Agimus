@@ -254,9 +254,20 @@ async function fetchMediaDocDataUrl(
   return cached?.dataUrl || '';
 }
 
-export const MAX_CLOUD_VIDEO_BYTES = 8 * 1024 * 1024;
+export const MAX_CLOUD_VIDEO_BYTES = 20 * 1024 * 1024;
 const VIDEO_CHUNK_BYTES = 450_000;
 const cloudVideoBlobCache = new Map<string, { blob: Blob; revision: string }>();
+
+export function normalizeVideoMimeType(rawType?: string, hint?: string): string {
+  if (rawType && rawType.startsWith('video/')) {
+    return rawType;
+  }
+  const lower = (hint || '').toLowerCase();
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.ogv') || lower.endsWith('.ogg')) return 'video/ogg';
+  return 'video/mp4';
+}
 
 function uint8ToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
@@ -312,8 +323,11 @@ async function fetchCloudVideoBlob(
     try {
       const localBlob = await getLocalMediaBlob(`${idbPrefix}_${expectedRevision}`);
       if (localBlob && localBlob.size > 0) {
-        cloudVideoBlobCache.set(safeId, { blob: localBlob, revision: expectedRevision });
-        return localBlob;
+        const typedBlob = localBlob.type?.startsWith('video/')
+          ? localBlob
+          : new Blob([localBlob], { type: 'video/mp4' });
+        cloudVideoBlobCache.set(safeId, { blob: typedBlob, revision: expectedRevision });
+        return typedBlob;
       }
     } catch {}
   }
@@ -336,29 +350,36 @@ async function fetchCloudVideoBlob(
       dataUrl?: string;
     };
 
-    if (manifest.kind === 'chunked_video' && manifest.chunkCount && manifest.chunkPrefix) {
-      const chunkIndices = Array.from({ length: manifest.chunkCount }, (_, i) => i);
-      const chunkSnaps = await Promise.all(
-        chunkIndices.map(async (idx) => {
-          const chunkDocId = sanitizeDocId(`${manifest.chunkPrefix}_${idx}`, 'mv');
-          try {
-            return await getDocFromServer(doc(db, SETTINGS_COLLECTION, chunkDocId));
-          } catch {
-            return await getDoc(doc(db, SETTINGS_COLLECTION, chunkDocId));
-          }
-        })
-      );
+    const resolvedMime = normalizeVideoMimeType(manifest.mimeType);
 
+    if (manifest.kind === 'chunked_video' && manifest.chunkCount && manifest.chunkPrefix) {
+      const chunkCount = manifest.chunkCount;
+      const FETCH_BATCH_SIZE = 8;
       const parts: ArrayBuffer[] = [];
-      for (const snap of chunkSnaps) {
-        if (!snap.exists()) return null;
-        const chunkData = snap.data() as { data?: string };
-        if (!chunkData?.data) return null;
-        const decoded = base64ToUint8(chunkData.data);
-        parts.push(decoded.buffer.slice(decoded.byteOffset, decoded.byteOffset + decoded.byteLength) as ArrayBuffer);
+
+      for (let start = 0; start < chunkCount; start += FETCH_BATCH_SIZE) {
+        const end = Math.min(chunkCount, start + FETCH_BATCH_SIZE);
+        const batchIndices = Array.from({ length: end - start }, (_, k) => start + k);
+        const batchSnaps = await Promise.all(
+          batchIndices.map(async (idx) => {
+            const chunkDocId = sanitizeDocId(`${manifest.chunkPrefix}_${idx}`, 'mv');
+            try {
+              return await getDocFromServer(doc(db, SETTINGS_COLLECTION, chunkDocId));
+            } catch {
+              return await getDoc(doc(db, SETTINGS_COLLECTION, chunkDocId));
+            }
+          })
+        );
+        for (const snap of batchSnaps) {
+          if (!snap.exists()) return null;
+          const chunkData = snap.data() as { data?: string };
+          if (!chunkData?.data) return null;
+          const decoded = base64ToUint8(chunkData.data);
+          parts.push(decoded.buffer.slice(decoded.byteOffset, decoded.byteOffset + decoded.byteLength) as ArrayBuffer);
+        }
       }
 
-      const assembled = new Blob(parts, { type: manifest.mimeType || 'video/mp4' });
+      const assembled = new Blob(parts, { type: resolvedMime });
       const rev = manifest.revision || expectedRevision || `${assembled.size}`;
       cloudVideoBlobCache.set(safeId, { blob: assembled, revision: rev });
       saveLocalMediaBlob(`${idbPrefix}_${rev}`, assembled).catch(() => {});
@@ -367,7 +388,10 @@ async function fetchCloudVideoBlob(
 
     if (typeof manifest.dataUrl === 'string' && manifest.dataUrl.startsWith('data:')) {
       const res = await fetch(manifest.dataUrl);
-      const blob = await res.blob();
+      const rawBlob = await res.blob();
+      const blob = rawBlob.type?.startsWith('video/')
+        ? rawBlob
+        : new Blob([rawBlob], { type: resolvedMime });
       const rev = manifest.revision || expectedRevision || `${blob.size}`;
       cloudVideoBlobCache.set(safeId, { blob, revision: rev });
       return blob;
@@ -383,11 +407,17 @@ export async function resolveCloudSlideMediaUrl(
   slide: { type?: string; url?: string; localMediaId?: string },
   expectedRevision?: string
 ): Promise<{ url: string; revoke?: () => void }> {
+  const isVideoSlide = slide.type === 'video';
+
   if (slide.localMediaId) {
     try {
       const localBlob = await getLocalMediaBlob(slide.localMediaId);
       if (localBlob && localBlob.size > 0) {
-        const objUrl = URL.createObjectURL(localBlob);
+        const usableBlob =
+          isVideoSlide && !localBlob.type?.startsWith('video/')
+            ? new Blob([localBlob], { type: 'video/mp4' })
+            : localBlob;
+        const objUrl = URL.createObjectURL(usableBlob);
         return { url: objUrl, revoke: () => URL.revokeObjectURL(objUrl) };
       }
     } catch {}
@@ -396,7 +426,7 @@ export async function resolveCloudSlideMediaUrl(
   const rawUrl = slide.url || '';
   if (rawUrl.startsWith(CLOUD_MEDIA_PREFIX)) {
     const docId = rawUrl.slice(CLOUD_MEDIA_PREFIX.length);
-    if (slide.type === 'video' || docId.startsWith('media_vid_')) {
+    if (isVideoSlide || docId.startsWith('media_vid_')) {
       const blob = await fetchCloudVideoBlob(docId, expectedRevision);
       if (blob && blob.size > 0) {
         const objUrl = URL.createObjectURL(blob);
@@ -413,7 +443,11 @@ export async function resolveCloudSlideMediaUrl(
     try {
       const localBlob = await getLocalMediaBlob(idbId);
       if (localBlob && localBlob.size > 0) {
-        const objUrl = URL.createObjectURL(localBlob);
+        const usableBlob =
+          (isVideoSlide || idbId.startsWith('vid_')) && !localBlob.type?.startsWith('video/')
+            ? new Blob([localBlob], { type: 'video/mp4' })
+            : localBlob;
+        const objUrl = URL.createObjectURL(usableBlob);
         return { url: objUrl, revoke: () => URL.revokeObjectURL(objUrl) };
       }
     } catch {}
@@ -662,26 +696,37 @@ async function externalizeMediaForCloud(
                 const bytes = new Uint8Array(await blob.arrayBuffer());
                 const chunkPrefix = sanitizeDocId(`mv_${shortKey}`, 'mv').slice(0, 36);
                 const chunkCount = Math.ceil(bytes.length / VIDEO_CHUNK_BYTES);
-                for (let c = 0; c < chunkCount; c++) {
-                  const slice = bytes.subarray(c * VIDEO_CHUNK_BYTES, (c + 1) * VIDEO_CHUNK_BYTES);
-                  const chunkDocId = sanitizeDocId(`${chunkPrefix}_${c}`, 'mv');
-                  await setDoc(doc(db, SETTINGS_COLLECTION, chunkDocId), {
-                    data: uint8ToBase64(slice),
-                    idx: c,
-                    revision: fingerprint,
-                  });
+                const UPLOAD_BATCH_SIZE = 6;
+                for (let start = 0; start < chunkCount; start += UPLOAD_BATCH_SIZE) {
+                  const end = Math.min(chunkCount, start + UPLOAD_BATCH_SIZE);
+                  const batch = Array.from({ length: end - start }, (_, k) => start + k);
+                  await Promise.all(
+                    batch.map((c) => {
+                      const slice = bytes.subarray(c * VIDEO_CHUNK_BYTES, (c + 1) * VIDEO_CHUNK_BYTES);
+                      const chunkDocId = sanitizeDocId(`${chunkPrefix}_${c}`, 'mv');
+                      return setDoc(doc(db, SETTINGS_COLLECTION, chunkDocId), {
+                        data: uint8ToBase64(slice),
+                        idx: c,
+                        revision: fingerprint,
+                      });
+                    })
+                  );
                 }
+                const normalizedMime = normalizeVideoMimeType(blob.type);
                 await setDoc(doc(db, SETTINGS_COLLECTION, manifestId), {
                   kind: 'chunked_video',
-                  mimeType: blob.type || 'video/mp4',
+                  mimeType: normalizedMime,
                   size: blob.size,
                   chunkCount,
                   chunkPrefix,
                   revision: fingerprint,
                   updatedAt: new Date().toISOString(),
                 });
-                cloudVideoBlobCache.set(manifestId, { blob, revision: fingerprint });
-                saveLocalMediaBlob(`cloud_vid_${manifestId}_${fingerprint}`, blob).catch(() => {});
+                const typedBlob = blob.type?.startsWith('video/')
+                  ? blob
+                  : new Blob([blob], { type: normalizedMime });
+                cloudVideoBlobCache.set(manifestId, { blob: typedBlob, revision: fingerprint });
+                saveLocalMediaBlob(`cloud_vid_${manifestId}_${fingerprint}`, typedBlob).catch(() => {});
                 slide.url = `${CLOUD_MEDIA_PREFIX}${manifestId}`;
                 videoRevisions[manifestId] = fingerprint;
               }
