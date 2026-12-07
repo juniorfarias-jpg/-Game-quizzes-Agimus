@@ -5479,6 +5479,260 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 )}
               </div>
 
+              {/* Green Section Config: Performance Metrics Cards, Pest Breakdown & Footer Ranking Button */}
+              <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white uppercase tracking-wider font-display">
+                      Cartões de Métricas, Pragas &amp; Botão Ranking
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Oculte ou personalize o nome de cada cartão de resultado (Tempo Médio, Melhor Acerto, Bombas Acertadas, Pontuação), contagem de pragas e botão Ranking.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.endGameImage.showMetricsGrid !== false}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        endGameImage: {
+                          ...prev.endGameImage,
+                          showMetricsGrid: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="w-5 h-5 accent-emerald-500 cursor-pointer shrink-0"
+                    title="Mostrar ou ocultar toda a barra de métricas"
+                  />
+                </div>
+
+                {settingsDraft.endGameImage.showMetricsGrid !== false && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-800 text-xs">
+                    {/* Tempo Médio */}
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-cyan-300 font-semibold">Tempo Médio</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showAverageTimeCard !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: {
+                                ...prev.endGameImage,
+                                showAverageTimeCard: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.endGameImage.averageTimeLabel ?? 'Tempo Médio'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: {
+                              ...prev.endGameImage,
+                              averageTimeLabel: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="Tempo Médio"
+                        className="w-full px-2.5 py-1 text-[11px] bg-slate-900 border border-slate-700 rounded text-white"
+                      />
+                    </div>
+
+                    {/* Melhor Acerto */}
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-amber-300 font-semibold">Melhor Acerto</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showBestHitCard !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: {
+                                ...prev.endGameImage,
+                                showBestHitCard: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.endGameImage.bestHitLabel ?? 'Melhor Acerto'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: {
+                              ...prev.endGameImage,
+                              bestHitLabel: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="Melhor Acerto"
+                        className="w-full px-2.5 py-1 text-[11px] bg-slate-900 border border-slate-700 rounded text-white"
+                      />
+                    </div>
+
+                    {/* Bombas Acertadas */}
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-rose-300 font-semibold">Bombas Acertadas</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showBombsHitCard !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: {
+                                ...prev.endGameImage,
+                                showBombsHitCard: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.endGameImage.bombsHitLabel ?? 'Bombas Acertadas'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: {
+                              ...prev.endGameImage,
+                              bombsHitLabel: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="Bombas Acertadas"
+                        className="w-full px-2.5 py-1 text-[11px] bg-slate-900 border border-slate-700 rounded text-white"
+                      />
+                    </div>
+
+                    {/* Pontuação */}
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-purple-300 font-semibold">Pontuação</span>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.endGameImage.showScoreCard !== false}
+                          onChange={(e) =>
+                            setSettingsDraft((prev) => ({
+                              ...prev,
+                              endGameImage: {
+                                ...prev.endGameImage,
+                                showScoreCard: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.endGameImage.scoreLabel ?? 'Pontuação'}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: {
+                              ...prev.endGameImage,
+                              scoreLabel: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="Pontuação"
+                        className="w-full px-2.5 py-1 text-[11px] bg-slate-900 border border-slate-700 rounded text-white"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Pest Breakdown & Footer Ranking Button Toggles */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800 text-xs">
+                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-slate-200 font-semibold">
+                        Caixa &quot;Pragas Eliminadas na Sala&quot;
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={settingsDraft.endGameImage.showPestBreakdown !== false}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: {
+                              ...prev.endGameImage,
+                              showPestBreakdown: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="w-4 h-4 accent-emerald-500"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.endGameImage.pestBreakdownTitle ?? 'Pragas Eliminadas na Sala'}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          endGameImage: {
+                            ...prev.endGameImage,
+                            pestBreakdownTitle: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Pragas Eliminadas na Sala"
+                      className="w-full px-2.5 py-1 text-[11px] bg-slate-900 border border-slate-700 rounded text-white"
+                    />
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-slate-200 font-semibold">
+                        Botão &quot;Ranking&quot; no Rodapé
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={settingsDraft.endGameImage.showRankingButton !== false}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            endGameImage: {
+                              ...prev.endGameImage,
+                              showRankingButton: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="w-4 h-4 accent-emerald-500"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.endGameImage.rankingButtonText ?? 'Ranking'}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          endGameImage: {
+                            ...prev.endGameImage,
+                            rankingButtonText: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Ranking"
+                      className="w-full px-2.5 py-1 text-[11px] bg-slate-900 border border-slate-700 rounded text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Blue Section Config: Unlocked Prizes Box */}
               <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-4">
                 <div className="flex items-center justify-between gap-3">

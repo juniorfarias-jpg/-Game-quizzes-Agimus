@@ -164,6 +164,20 @@ export interface EndGameImageConfig {
   customPrizeDescription?: string;
   alwaysShowCustomPrize?: boolean;
   showEquipRewardButton?: boolean;
+  // Green section: Performance Metrics Grid, Pest Breakdown & Footer Ranking Button
+  showMetricsGrid?: boolean;
+  showAverageTimeCard?: boolean;
+  averageTimeLabel?: string;
+  showBestHitCard?: boolean;
+  bestHitLabel?: string;
+  showBombsHitCard?: boolean;
+  bombsHitLabel?: string;
+  showScoreCard?: boolean;
+  scoreLabel?: string;
+  showPestBreakdown?: boolean;
+  pestBreakdownTitle?: string;
+  showRankingButton?: boolean;
+  rankingButtonText?: string;
 }
 
 export type AppScreenOrientationMode = 'vertical' | 'horizontal';

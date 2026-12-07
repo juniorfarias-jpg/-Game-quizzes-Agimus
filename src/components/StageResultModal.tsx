@@ -266,58 +266,88 @@ export const StageResultModal: React.FC<StageResultModalProps> = ({
           </div>
         )}
 
-        {/* Performance Metrics Grid (Bombas Acertadas replaces Precisão) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
-            <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
-              <Zap className="w-3 h-3 text-cyan-400" />
-              Tempo Médio
-            </div>
-            <div className="text-lg font-mono-code font-bold text-cyan-400 mt-1">
-              {stats.averageMs}ms
-            </div>
-          </div>
+        {/* Performance Metrics Grid (Individually configurable & hideable by Admin) */}
+        {(() => {
+          const showMetricsGrid = endGameImage?.showMetricsGrid !== false;
+          const showAverageTime = endGameImage?.showAverageTimeCard !== false;
+          const showBestHit = endGameImage?.showBestHitCard !== false;
+          const showBombsHit = endGameImage?.showBombsHitCard !== false;
+          const showScore = endGameImage?.showScoreCard !== false;
+          const visibleCount = [showAverageTime, showBestHit, showBombsHit, showScore].filter(Boolean).length;
 
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
-            <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
-              <Sparkles className="w-3 h-3 text-amber-400" />
-              Melhor Acerto
-            </div>
-            <div className="text-lg font-mono-code font-bold text-amber-400 mt-1">
-              {stats.bestMs}ms
-            </div>
-          </div>
+          if (!showMetricsGrid || visibleCount === 0) return null;
 
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
-            <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
-              <Bomb className="w-3 h-3 text-rose-400" />
-              Bombas Acertadas
-            </div>
-            <div
-              className={`text-lg font-mono-code font-bold mt-1 ${
-                stats.trapsHit > 0 ? 'text-rose-400' : 'text-emerald-400'
-              }`}
-            >
-              {stats.trapsHit}
-            </div>
-          </div>
+          const gridColsClass =
+            visibleCount === 1
+              ? 'grid-cols-1 max-w-xs mx-auto'
+              : visibleCount === 2
+              ? 'grid-cols-2 max-w-md mx-auto'
+              : visibleCount === 3
+              ? 'grid-cols-1 sm:grid-cols-3'
+              : 'grid-cols-2 sm:grid-cols-4';
 
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
-            <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
-              <Trophy className="w-3 h-3 text-purple-400" />
-              Pontuação
-            </div>
-            <div className="text-lg font-mono-code font-bold text-purple-400 mt-1">
-              {stats.score.toLocaleString()}
-            </div>
-          </div>
-        </div>
+          return (
+            <div className={`grid ${gridColsClass} gap-3 mb-6`}>
+              {showAverageTime && (
+                <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
+                  <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
+                    <Zap className="w-3 h-3 text-cyan-400 shrink-0" />
+                    <span>{endGameImage?.averageTimeLabel?.trim() || 'Tempo Médio'}</span>
+                  </div>
+                  <div className="text-lg font-mono-code font-bold text-cyan-400 mt-1">
+                    {stats.averageMs}ms
+                  </div>
+                </div>
+              )}
 
-        {/* Pest Elimination Breakdown (Living Room Mode) */}
-        {stats.pestBreakdown && (
+              {showBestHit && (
+                <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
+                  <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
+                    <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span>{endGameImage?.bestHitLabel?.trim() || 'Melhor Acerto'}</span>
+                  </div>
+                  <div className="text-lg font-mono-code font-bold text-amber-400 mt-1">
+                    {stats.bestMs}ms
+                  </div>
+                </div>
+              )}
+
+              {showBombsHit && (
+                <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
+                  <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
+                    <Bomb className="w-3 h-3 text-rose-400 shrink-0" />
+                    <span>{endGameImage?.bombsHitLabel?.trim() || 'Bombas Acertadas'}</span>
+                  </div>
+                  <div
+                    className={`text-lg font-mono-code font-bold mt-1 ${
+                      stats.trapsHit > 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {stats.trapsHit}
+                  </div>
+                </div>
+              )}
+
+              {showScore && (
+                <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-center">
+                  <div className="text-[10px] text-slate-400 uppercase font-semibold flex items-center justify-center gap-1">
+                    <Trophy className="w-3 h-3 text-purple-400 shrink-0" />
+                    <span>{endGameImage?.scoreLabel?.trim() || 'Pontuação'}</span>
+                  </div>
+                  <div className="text-lg font-mono-code font-bold text-purple-400 mt-1">
+                    {stats.score.toLocaleString()}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Pest Elimination Breakdown (Living Room Mode - Hideable by Admin) */}
+        {endGameImage?.showPestBreakdown !== false && stats.pestBreakdown && (
           <div className="mb-6 p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2.5 text-center">
-              Pragas Eliminadas na Sala
+              {endGameImage?.pestBreakdownTitle?.trim() || 'Pragas Eliminadas na Sala'}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(['flea', 'tick', 'flea_egg', 'flea_larva'] as PestKind[]).map((kind) => (
@@ -393,13 +423,15 @@ export const StageResultModal: React.FC<StageResultModalProps> = ({
           </button>
 
           <div className="w-full sm:w-auto flex items-center gap-2">
-            <button
-              onClick={onGoToLeaderboard}
-              className="w-full sm:w-auto px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-xl transition"
-            >
-              <Globe className="w-4 h-4" />
-              Ranking
-            </button>
+            {endGameImage?.showRankingButton !== false && (
+              <button
+                onClick={onGoToLeaderboard}
+                className="w-full sm:w-auto px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-xl transition"
+              >
+                <Globe className="w-4 h-4" />
+                <span>{endGameImage?.rankingButtonText?.trim() || 'Ranking'}</span>
+              </button>
+            )}
 
             {onNextLevel && isPassed && (
               <button
